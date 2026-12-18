@@ -88,6 +88,26 @@ def extract_docx_text(file_path):
         ) from error
 
 
+def extract_plain_text(file_path):
+    _validate_file(file_path, "Text")
+
+    try:
+        with open(file_path, "r", encoding="utf-8-sig") as source:
+            return source.read().strip()
+    except UnicodeDecodeError:
+        try:
+            with open(file_path, "r", encoding="cp1252") as source:
+                return source.read().strip()
+        except Exception as error:
+            raise RuntimeError(
+                f"Could not read this text file: {error}"
+            ) from error
+    except OSError as error:
+        raise RuntimeError(
+            f"Could not read this text file: {error}"
+        ) from error
+
+
 def extract_text(file_path):
     extension = os.path.splitext(
         str(file_path or "")
@@ -99,8 +119,14 @@ def extract_text(file_path):
     if extension == ".docx":
         return extract_docx_text(file_path)
 
+    if extension == ".txt":
+        text = extract_plain_text(file_path)
+        if not text:
+            raise ValueError("No readable text was found in this TXT file.")
+        return text
+
     raise ValueError(
-        "Only PDF and DOCX files are supported."
+        "Only PDF, DOCX, and TXT files are supported."
     )
 
 
@@ -183,6 +209,29 @@ def extract_document(file_path):
                 }
             )
 
+        return {
+            "name": document_name,
+            "text": complete_text,
+            "chunks": chunks,
+        }
+
+    if extension == ".txt":
+        complete_text = extract_plain_text(file_path)
+        if not complete_text:
+            raise ValueError("No readable text was found in this TXT file.")
+
+        chunk_size = 3500
+        chunks = [
+            {
+                "source": document_name,
+                "location": f"section {index}",
+                "text": complete_text[start:start + chunk_size],
+            }
+            for index, start in enumerate(
+                range(0, len(complete_text), chunk_size),
+                start=1,
+            )
+        ]
         return {
             "name": document_name,
             "text": complete_text,

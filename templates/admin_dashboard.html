@@ -1,2 +1,218 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SUMMARIX AI | Admin</title><style>
-*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#f4f6ff;font:15px Arial,sans-serif}header{padding:20px 5%;background:#11182b;border-bottom:1px solid #303a58;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#c7bcff;text-decoration:none}nav{display:flex;gap:16px;flex-wrap:wrap}main{width:min(1200px,92%);margin:32px auto}.muted{color:#9ba8c7}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:15px;margin:24px 0}.card,.panel{padding:20px;border:1px solid #303a58;border-radius:15px;background:#141b31}.label{color:#9ba8c7}.num{font-size:30px;font-weight:bold;margin-top:12px}.tablewrap{overflow:auto;border:1px solid #303a58;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:650px}th,td{text-align:left;padding:13px;border-bottom:1px solid #303a58;overflow-wrap:anywhere}th{color:#c7bcff}tr:last-child td{border:0}.btn{display:inline-block;padding:11px 14px;border-radius:9px;background:linear-gradient(90deg,#7659e9,#3b82f6);color:white;margin:5px 5px 15px 0}</style></head><body><header><b>SUMMARIX AI · ADMIN</b><nav><a href="{{ url_for('admin_dashboard') }}">Overview</a><a href="{{ url_for('admin_users') }}">Users</a><a href="{{ url_for('admin_documents') }}">Documents</a><a href="{{ url_for('admin_logout') }}">Logout</a></nav></header><main><p class="muted">ADMINISTRATION / OVERVIEW</p><h1>Welcome, {{ admin_username|default('Admin') }}</h1><p class="muted">Monitor registered users, uploaded documents and recorded platform activity.</p><div class="cards"><div class="card"><div class="label">Administrator accounts</div><div class="num">{{ admin_count|default(0) }}</div></div><div class="card"><div class="label">Registered users</div><div class="num">{{ user_count|default(0) }}</div></div><div class="card"><div class="label">Uploaded documents</div><div class="num">{{ document_count|default(0) }}</div></div><div class="card"><div class="label">Activity records</div><div class="num">{{ activity_count|default(0) }}</div></div><div class="card"><div class="label">Saved results</div><div class="num">{{ saved_result_count|default(0) }}</div></div></div><a class="btn" href="{{ url_for('admin_users') }}">Manage users</a><a class="btn" href="{{ url_for('admin_documents') }}">Review documents</a><a class="btn" href="{{ url_for('admin_activity_export') }}">Export activity CSV</a><section class="panel"><h2>Recent activity</h2><div class="tablewrap"><table><thead><tr><th>User</th><th>Action</th><th>Details</th><th>Date</th></tr></thead><tbody>{% for item in recent_activities %}<tr><td>{{ item["username"] or "Unknown user" }}</td><td>{{ item["action"] or "—" }}</td><td>{{ item["details"] or "—" }}</td><td>{{ item["created_at"] or "—" }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No activity records found.</td></tr>{% endfor %}</tbody></table></div></section><p class="muted">Passwords, password hashes and API credentials are never displayed.</p></main></body></html>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUMMARIX AI | Admin Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+</head>
+<body class="admin-body">
+
+<div class="admin-layout">
+
+    <aside class="admin-sidebar">
+        <a href="{{ url_for('admin_dashboard') }}" class="admin-brand">
+            <span class="brand-icon">S</span>
+            <span>
+                <strong>SUMMARIX AI</strong>
+                <small>ADMIN PANEL</small>
+            </span>
+        </a>
+
+        <div class="sidebar-section-title">MAIN MENU</div>
+
+        <nav class="admin-nav">
+            <a href="{{ url_for('admin_dashboard') }}" class="active">
+                <span>▦</span> Overview
+            </a>
+            <a href="{{ url_for('admin_users') }}">
+                <span>♙</span> Users
+            </a>
+            <a href="{{ url_for('admin_documents') }}">
+                <span>▤</span> Documents
+            </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <div class="admin-profile-mini">
+                <div class="profile-avatar">A</div>
+                <div>
+                    <strong>{{ admin_username }}</strong>
+                    <small>Administrator</small>
+                </div>
+            </div>
+
+            <a href="{{ url_for('admin_logout') }}" class="logout-link">
+                ↪ Sign out
+            </a>
+        </div>
+    </aside>
+
+    <main class="admin-main">
+
+        <header class="admin-topbar">
+            <div>
+                <span class="eyebrow">ADMINISTRATION</span>
+                <h1>Dashboard overview</h1>
+                <p>Monitor and manage your SUMMARIX AI platform.</p>
+            </div>
+
+            <div class="topbar-actions">
+                <button type="button" class="admin-btn admin-btn-secondary"
+                        data-admin-theme>
+                    ◐ Theme
+                </button>
+                <a href="{{ url_for('admin_activity_export') }}"
+                   class="admin-btn admin-btn-primary">
+                    ↓ Export activity
+                </a>
+            </div>
+        </header>
+
+        <section class="welcome-panel">
+            <div>
+                <span class="eyebrow">PLATFORM SUMMARY</span>
+                <h2>Welcome to your control center</h2>
+                <p>Here is the latest overview of your platform activity.</p>
+            </div>
+            <div class="welcome-decoration">S</div>
+        </section>
+
+        <section class="stats-grid">
+
+            <article class="stat-card">
+                <div class="stat-icon purple">♙</div>
+                <span>Total users</span>
+                <h2>{{ user_count }}</h2>
+                <small>Registered accounts</small>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon blue">▤</div>
+                <span>Total documents</span>
+                <h2>{{ document_count }}</h2>
+                <small>Uploaded documents</small>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon green">✦</div>
+                <span>Saved results</span>
+                <h2>{{ saved_result_count }}</h2>
+                <small>Saved AI results</small>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon orange">⌁</div>
+                <span>Activity records</span>
+                <h2>{{ activity_count }}</h2>
+                <small>Recorded activities</small>
+            </article>
+
+        </section>
+
+        <section class="admin-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Platform statistics</h2>
+                    <p>Recent user and document growth</p>
+                </div>
+                <span class="status-label">Last 7 days</span>
+            </div>
+
+            <div class="chart-grid">
+                <div class="chart-box">
+                    <h3>User registrations</h3>
+                    <div class="simple-chart" id="userChart"></div>
+                </div>
+
+                <div class="chart-box">
+                    <h3>Document uploads</h3>
+                    <div class="simple-chart" id="documentChart"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="admin-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Recent activity</h2>
+                    <p>Latest recorded platform activities</p>
+                </div>
+                <a href="{{ url_for('admin_activity_export') }}"
+                   class="text-link">Export CSV →</a>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Activity</th>
+                            <th>Details</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for activity in recent_activities %}
+                        <tr>
+                            <td>{{ activity.username or 'Unknown user' }}</td>
+                            <td>
+                                <span class="activity-badge">
+                                    {{ activity.action }}
+                                </span>
+                            </td>
+                            <td>{{ activity.details or '-' }}</td>
+                            <td>{{ activity.created_at }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="empty-state">
+                                No activity records available yet.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <footer class="admin-footer">
+            SUMMARIX AI Admin Panel · Version 1.0
+        </footer>
+
+    </main>
+</div>
+
+<script>
+    const chartLabels = {{ chart_labels | tojson }};
+    const userValues = {{ user_chart_data | tojson }};
+    const documentValues = {{ document_chart_data | tojson }};
+
+    function renderMiniChart(elementId, labels, values) {
+        const container = document.getElementById(elementId);
+        if (!container) return;
+
+        const maxValue = Math.max(...values, 1);
+
+        container.innerHTML = values.map((value, index) => {
+            const height = Math.max(5, (value / maxValue) * 100);
+
+            return `
+                <div class="chart-column">
+                    <div class="chart-value">${value}</div>
+                    <div class="chart-bar" style="height:${height}%"></div>
+                    <small>${labels[index] ?? ''}</small>
+                </div>
+            `;
+        }).join('');
+    }
+
+    renderMiniChart('userChart', chartLabels, userValues);
+    renderMiniChart('documentChart', chartLabels, documentValues);
+</script>
+
+<script src="{{ url_for('static', filename='admin.js') }}"></script>
+</body>
+</html>

@@ -1,30 +1,48 @@
-# SUMMERIX AI
-SUMMARIX AI account pages update
+# SUMMARIX AI
 
-Files in this package:
-- app.py: updated Flask backend with /profile, /history, /settings and per-user upload-history records. Logout clears the session.
-- profile.html, history.html, settings.html: put these in your project's templates/ folder.
-- WORKSPACE_ACCOUNT_NAV_SNIPPET.html: add this small link block inside the existing workspace.html header so users can reach the pages.
+SUMMARIX AI is a Flask study workspace for document summaries, key points,
+paraphrasing, study questions, document Q&A, and a learning copilot. It accepts
+PDF, DOCX, and TXT documents.
 
-Safe replacement steps:
-1. Stop Flask with Ctrl+C.
-2. Back up your current app.py (for example, copy it to app_backup.py).
-3. Replace app.py with this package's app.py.
-4. Copy profile.html, history.html and settings.html into D:\SUMMERIX AI\templates\. Do not replace workspace.html.
-5. Add the navigation snippet inside the existing workspace.html header.
-6. Start the app using python app.py and test Profile, Document history, Settings, and Log out.
+## Run locally on Windows
 
-Existing users and database rows are not deleted. Do not share your .env file.
-SUMMARIX AI — Saved TXT Results Feature
+1. Install Python 3.10 or newer.
+2. Open PowerShell in this folder and create a virtual environment:
 
-1. Extract this ZIP.
-2. Copy install_saved_results.py into D:\SUMMERIX AI (same folder as app.py).
-3. Open PowerShell in D:\SUMMERIX AI. Activate your venv if needed.
-4. Run: python install_saved_results.py
-5. Restart: python app.py
-6. Generate a NEW summary and test Download TXT.
+   ```powershell
+   py -3 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
 
-The installer backs up app.py before changing it, adds persistent TXT saving and protected view/download routes, and merges saved results into the history data sent to history.html. It creates templates/saved_result.html. Your existing history template may need a small link change to make result rows clickable; this package does not replace your design. Old results generated before installation are not backfilled.
+3. Copy `.env.example` to `.env`, then set `GEMINI_API_KEY` and a private,
+   random `FLASK_SECRET_KEY`. Keep `.env` private. The Google OAuth and YouTube
+   keys are optional.
+4. Start the app:
 
-If the installer says it cannot safely find a code section, stop and send me that exact message.
-SUMMARIX AI admin upgrade bundle. Contains four admin templates, a route patch, and installation notes. It intentionally excludes .env, database, uploads, saved results, and credentials.
+   ```powershell
+   python app.py
+   ```
+
+5. Open <http://127.0.0.1:5000>.
+
+The app creates `runtime_state`, `uploads`, and `saved_results` automatically.
+Keep those folders and your `.env` when replacing application code if you want
+to retain your local database, documents, saved results, and credentials.
+
+## Configuration
+
+- `GEMINI_API_KEY`: required Google AI Studio key.
+- `GEMINI_DOCUMENT_MODEL`: model identifier available to your key.
+- `GEMINI_TIMEOUT_SECONDS`: per-request timeout, default 30 seconds.
+- `GEMINI_MAX_RETRIES`: transient-error retries, default 1.
+- `MAX_DOCUMENT_CHARS`: maximum extracted document text retained, default
+  100,000 characters.
+- `PROMPT_DOCUMENT_CHARS`: maximum text sent for document generation, default
+  30,000 characters.
+- `FLASK_SECRET_KEY`: required for secure persistent sessions.
+- `FLASK_DEBUG`: defaults to `false`; enable only during local development.
+
+Uploaded document extraction is local. Relevant passages are selected before
+the AI request; the selected text is sent to the configured Gemini API.
