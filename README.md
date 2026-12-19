@@ -31,6 +31,21 @@ The app creates `runtime_state`, `uploads`, and `saved_results` automatically.
 Keep those folders and your `.env` when replacing application code if you want
 to retain your local database, documents, saved results, and credentials.
 
+## Deploy a phone-friendly demo on Render
+
+1. Push this repository to GitHub, then create a new **Web Service** in Render
+   from that GitHub repository.
+2. Render reads `render.yaml` for the build command, web server, and health
+   check. When prompted, provide your `GEMINI_API_KEY` in Render's environment
+   settings. Never put API keys in GitHub.
+3. Wait for the deployment to finish and open the `https://...onrender.com`
+   address Render provides. Send that address to your phone or tablet, or share
+   it with your guide.
+
+The free demo uses temporary local storage, so uploaded files and database
+changes may be cleared when the service restarts. Keep private documents and
+real user data out of a public demonstration.
+
 ## Configuration
 
 - `GEMINI_API_KEY`: required Google AI Studio key.
