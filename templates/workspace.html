@@ -10,7 +10,7 @@
 
     <title>SUMMARIX AI | Study Workspace</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261219-loading') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261219-document-link') }}">
 
     <style>
 
@@ -357,7 +357,13 @@
 
     </div>
 
-
+    {% if document_name %}
+        <a class="original-document-link" href="{{ url_for('open_current_document') }}" target="_blank" rel="noopener">
+            <span aria-hidden="true">📄</span>
+            <span class="original-document-copy"><strong>{{ document_name }}</strong><small>Open original file</small></span>
+            <span class="original-document-open" aria-hidden="true">↗</span>
+        </a>
+    {% endif %}
 
     {% if result %}
 

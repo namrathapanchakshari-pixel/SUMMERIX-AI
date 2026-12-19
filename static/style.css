@@ -822,6 +822,49 @@ select:focus {
 
 }
 
+.original-document-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    border: 1px solid rgba(138, 130, 255, 0.24);
+    border-radius: 12px;
+    background: rgba(111, 97, 255, 0.08);
+    color: inherit;
+    text-decoration: none;
+}
+
+.original-document-link:hover,
+.original-document-link:focus-visible {
+    border-color: rgba(138, 130, 255, 0.62);
+    background: rgba(111, 97, 255, 0.14);
+}
+
+.original-document-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+}
+
+.original-document-copy strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+}
+
+.original-document-copy small {
+    color: var(--muted, #98a4bf);
+    font-size: 11px;
+}
+
+.original-document-open {
+    flex: 0 0 auto;
+}
+
 
 
 .small-btn {

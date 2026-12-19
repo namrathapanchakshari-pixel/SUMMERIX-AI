@@ -369,6 +369,29 @@ def login_required(view):
     return wrapped_view
 def valid_email(email):
     return bool(re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email))
+
+
+@app.route("/document/original")
+@login_required
+def open_current_document():
+    file_path = session.get("document_path")
+    filename = session.get("document_name")
+    if (
+        not file_path
+        or not filename
+        or not safe_upload_path(file_path)
+        or not os.path.isfile(file_path)
+    ):
+        return "The uploaded document is no longer available. Please upload it again.", 404
+
+    return send_file(
+        file_path,
+        as_attachment=False,
+        download_name=filename,
+        conditional=True,
+    )
+
+
 # =========================================================
 # HOME AND WORKSPACE
 # =========================================================
