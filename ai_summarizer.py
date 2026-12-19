@@ -32,12 +32,18 @@ load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
 
 API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-# Put the exact model name from Google AI Studio in .env.
-# "gemini-2.5-flash" is a fast, widely available default.
-MODEL_NAME = os.getenv("GEMINI_DOCUMENT_MODEL", "gemini-2.5-flash").strip()
+# Use a current, low-latency model by default. Gemini 2.5 Flash is no longer
+# available to new projects, and 3.6 Flash has been timing out for this app.
+DEFAULT_MODEL_NAME = "gemini-3.5-flash-lite"
+MODEL_NAME = (
+    os.getenv("GEMINI_DOCUMENT_MODEL", DEFAULT_MODEL_NAME).strip()
+    or DEFAULT_MODEL_NAME
+)
 
 DEFAULT_FALLBACK_MODEL = (
-    "gemini-3.5-flash-lite" if "3.6" in MODEL_NAME.lower() else "gemini-3.6-flash"
+    "gemini-3.5-flash-lite"
+    if MODEL_NAME.lower() == "gemini-3.8-flash"
+    else "gemini-3.8-flash"
 )
 FALLBACK_MODEL_NAME = os.getenv(
     "GEMINI_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL
