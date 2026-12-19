@@ -1652,10 +1652,13 @@ def file_too_large(error):
 # RUN APPLICATION
 # =========================================================
 if __name__ == "__main__":
-    print("SUMMARIX AI: http://127.0.0.1:5000/workspace")
+    port = int(os.getenv("PORT", "5000"))
+    host = os.getenv("HOST", "0.0.0.0")
+    print(f"SUMMARIX AI listening on {host}:{port}")
     app.run(
-        host="127.0.0.1",
-        port=5000,
+        # Render and other hosts provide PORT and require binding to all interfaces.
+        host=host,
+        port=port,
         debug=os.getenv("FLASK_DEBUG", "false").lower() == "true",
         use_reloader=False,
         threaded=True,
