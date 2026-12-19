@@ -768,6 +768,44 @@ select:focus {
 
 }
 
+.generate .generate-label,
+.generate .generate-arrow {
+    margin-left: 0;
+}
+
+.generate .generate-label {
+    font-size: 13px;
+}
+
+.generate-spinner {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    border: 2px solid rgba(255, 255, 255, 0.38);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: generate-spin 0.75s linear infinite;
+}
+
+.generate.is-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    cursor: wait;
+    opacity: 0.96;
+}
+
+@keyframes generate-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .generate-spinner {
+        animation-duration: 1.8s;
+    }
+}
+
 
 
 /* =========================================================

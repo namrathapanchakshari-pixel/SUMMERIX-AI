@@ -10,7 +10,7 @@
 
     <title>SUMMARIX AI | Study Workspace</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261219-loading') }}">
 
     <style>
 
@@ -327,7 +327,7 @@
 
                 <textarea name="custom_query" id="custom_query" placeholder="Example: Explain simply with bullet points.">{{ custom_query }}</textarea>
 
-                <button class="generate" type="submit">Generate with AI <span>→</span></button>
+                <button class="generate" type="submit"><span class="generate-label">Generate with AI</span><span class="generate-arrow" aria-hidden="true">→</span></button>
 
             </form>
 
@@ -596,20 +596,48 @@ if (workspaceDocument && workspaceFileStatus) {
 }
 
 if (workspaceUploadForm) {
+    const generateButton = workspaceUploadForm.querySelector(".generate");
+    let generationStarted = false;
+
     workspaceUploadForm.addEventListener("submit", event => {
+        event.preventDefault();
+
+        if (generationStarted) return;
+
         const file = workspaceDocument &&
             workspaceDocument.files &&
             workspaceDocument.files[0];
 
         if (file && file.size > MAX_UPLOAD_BYTES) {
-            event.preventDefault();
-
             if (workspaceFileStatus) {
                 workspaceFileStatus.textContent =
                     "File is larger than 25 MB. Choose a smaller file.";
                 workspaceFileStatus.classList.add("is-error");
             }
+            return;
         }
+
+        generationStarted = true;
+
+        if (generateButton) {
+            const label = tool?.value === "summary"
+                ? "Generating summary..."
+                : "Generating...";
+            generateButton.disabled = true;
+            generateButton.classList.add("is-loading");
+            generateButton.setAttribute("aria-busy", "true");
+            generateButton.innerHTML = `
+                <span class="generate-spinner" aria-hidden="true"></span>
+                <span class="generate-label">${label}</span>
+            `;
+        }
+
+        // Give mobile browsers time to paint the spinner before submitting.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                HTMLFormElement.prototype.submit.call(workspaceUploadForm);
+            });
+        });
     });
 }
 
