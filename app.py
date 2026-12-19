@@ -34,6 +34,7 @@ from flask import (
 )
 
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 from authlib.integrations.flask_client import OAuth
 
@@ -71,6 +72,9 @@ RESULTS = {}
 DOCUMENTS = {}
 
 app = Flask(__name__)
+# Render terminates HTTPS at its reverse proxy. Trust the single proxy hop so
+# external URLs (including Google's OAuth callback) keep the public HTTPS URL.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 if not app.secret_key:
     app.logger.warning(
