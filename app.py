@@ -1578,15 +1578,39 @@ def admin_logout():
 def admin_users():
     if "admin_id" not in session:
         return redirect(url_for("admin_login"))
+    page = max(1, request.args.get("page", 1, type=int))
+    search_query = request.args.get("q", "").strip()
+    page_size = 20
+    where_sql = ""
+    query_params = []
+    if search_query:
+        where_sql = "WHERE username LIKE ? OR email LIKE ?"
+        query_params = [f"%{search_query}%", f"%{search_query}%"]
+
     with get_database() as connection:
+        total_users = connection.execute(
+            f"SELECT COUNT(*) FROM users {where_sql}", query_params
+        ).fetchone()[0]
+        total_pages = max(1, (total_users + page_size - 1) // page_size)
+        page = min(page, total_pages)
+        offset = (page - 1) * page_size
         users = connection.execute(
-            """
+            f"""
             SELECT id, username, email, created_at
             FROM users
+            {where_sql}
             ORDER BY id DESC
-            """
+            LIMIT ? OFFSET ?
+            """,
+            [*query_params, page_size, offset],
         ).fetchall()
-    return render_template("admin_users.html", users=users)
+    return render_template(
+        "admin_users.html",
+        users=users,
+        page=page,
+        total_pages=total_pages,
+        search_query=search_query,
+    )
 @app.route("/admin/documents")
 def admin_documents():
     if "admin_id" not in session:
