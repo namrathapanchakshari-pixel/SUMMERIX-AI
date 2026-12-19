@@ -2744,3 +2744,96 @@ select:focus {
         flex-wrap: wrap;
     }
 }
+
+/* Responsive Copilot: compact on desktop, comfortable on touch screens. */
+.copilot {
+    width: min(680px, calc(100vw - 40px));
+    height: min(660px, calc(100dvh - 40px));
+    right: 16px;
+    bottom: 16px;
+    border-radius: 18px;
+}
+
+.copilot-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+    min-height: 0;
+}
+
+.chat-sidebar,
+.mode-bar,
+.settings-panel,
+.study-actions {
+    display: none !important;
+}
+
+.copilot-header { flex: 0 0 auto; }
+.chat-main { min-height: 0; min-width: 0; }
+.messages { min-height: 0; padding: 16px clamp(14px, 3vw, 28px) 20px; }
+.message { max-width: min(88%, 620px); font-size: 14px; }
+.chat-composer { flex: 0 0 auto; padding: 12px 16px max(15px, env(safe-area-inset-bottom)); }
+.chat-composer textarea {
+    min-height: 60px;
+    max-height: 132px;
+    font-size: 15px;
+    resize: vertical;
+}
+.chat-composer .chat-actions { justify-content: space-between; flex-wrap: wrap; }
+.chat-composer .chat-actions button { min-height: 42px; padding-inline: 14px; font-size: 12px; }
+
+@media (min-width: 701px) and (max-width: 1024px) {
+    .copilot {
+        width: min(640px, calc(100vw - 32px));
+        height: min(680px, calc(100dvh - 32px));
+        right: 16px;
+        bottom: 16px;
+    }
+    .messages { padding-inline: clamp(16px, 4vw, 26px); }
+}
+
+@media (max-width: 700px) {
+    .copilot {
+        inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+        width: auto;
+        height: auto;
+        max-height: none;
+        border-radius: 15px;
+    }
+    .copilot-layout {
+        grid-template-columns: minmax(0, 1fr) !important;
+        grid-template-rows: minmax(0, 1fr) !important;
+    }
+    .copilot-header { min-height: 62px; padding-inline: 14px; }
+    .messages { padding: 12px 12px 16px; }
+    .message { max-width: 94%; font-size: 14px; }
+    .chat-composer { padding: 10px 11px max(12px, env(safe-area-inset-bottom)); }
+    .chat-composer textarea {
+        min-height: 54px;
+        max-height: 120px;
+        padding: 12px;
+        font-size: 16px; /* Avoids automatic zoom when typing on iOS. */
+        resize: none;
+    }
+    .chat-composer .chat-actions { justify-content: space-between; gap: 8px; }
+    .chat-composer .chat-actions button { min-height: 44px; padding-inline: 14px; font-size: 12px; }
+    .suggestions { padding: 9px 12px; }
+    .suggestions button { min-height: 38px; font-size: 12px; }
+    .chat-fab { right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 380px) {
+    .copilot-header { padding-inline: 11px; }
+    .copilot-header strong { font-size: 13px; }
+    .chat-composer .chat-actions button { padding-inline: 11px; }
+}
+
+.video-card img {
+    display: block;
+    width: min(360px, 100%);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    margin-bottom: 7px;
+    border-radius: 6px;
+}
+
+.video-card span { display: block; }

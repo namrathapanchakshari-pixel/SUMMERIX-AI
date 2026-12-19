@@ -119,10 +119,10 @@ function handleFileSelection(file) {
         .pop()
         .toLowerCase();
 
-    if (extension !== "pdf" && extension !== "docx") {
+    if (!["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "txt", "csv", "md", "json"].includes(extension)) {
 
         showUploadStatus(
-            "Only PDF and DOCX files are supported.",
+            "Choose PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, or JSON.",
             "error"
         );
 

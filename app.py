@@ -1,3 +1,4 @@
+
 import io
 import json
 import csv
@@ -5,10 +6,22 @@ import os
 import re
 import sqlite3
 import uuid
-from functools import lru_cache
+
+from functools import lru_cache, wraps
 from datetime import datetime, timedelta
-from functools import wraps
+
 from dotenv import load_dotenv
+
+# =========================================================
+# LOAD ENVIRONMENT VARIABLES FIRST
+# =========================================================
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+ENV_PATH = os.path.join(BASE_DIR, ".env")
+load_dotenv(ENV_PATH, override=True)
+
+# =========================================================
+# FLASK IMPORTS
+# =========================================================
 from flask import (
     Flask,
     jsonify,
@@ -19,11 +32,14 @@ from flask import (
     session,
     url_for,
 )
+
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from authlib.integrations.flask_client import OAuth
+
+# Import Gemini modules only AFTER loading .env
 from ai_summarizer import (
-   process_document_tool,
+    process_document_tool,
     answer_document_question,
     answer_result_question,
     summarize_text,
@@ -31,23 +47,29 @@ from ai_summarizer import (
     extract_key_points,
     generate_important_questions,
 )
+
 from chatbot_ai import chat_reply, search_videos, study_reply
 from document_processor import extract_document, extract_text
+
 # =========================================================
 # CONFIGURATION
 # =========================================================
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
 STATE_FOLDER = os.path.join(BASE_DIR, "runtime_state")
 DATABASE_PATH = os.path.join(STATE_FOLDER, "summarix.db")
 SAVED_RESULTS_FOLDER = os.path.join(BASE_DIR, "saved_results")
+
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(STATE_FOLDER, exist_ok=True)
 os.makedirs(SAVED_RESULTS_FOLDER, exist_ok=True)
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+
+ALLOWED_EXTENSIONS = {
+    ".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xls",
+    ".txt", ".csv", ".md", ".json",
+}
 RESULTS = {}
 DOCUMENTS = {}
+
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 if not app.secret_key:
@@ -255,7 +277,7 @@ def current_document():
         or not safe_upload_path(file_path)
         or not os.path.isfile(file_path)
     ):
-        raise ValueError("Please upload a PDF, DOCX, or TXT document first.")
+        raise ValueError("Please upload a supported document first.")
     stat = os.stat(file_path)
     text = _extract_cached_document(
         os.path.abspath(file_path), stat.st_mtime_ns, stat.st_size
@@ -371,7 +393,7 @@ def workspace():
                 filename = secure_filename(uploaded_file.filename)
                 if not filename or not allowed_file(filename):
                     raise ValueError(
-                        "Only PDF, DOCX, and TXT files are supported."
+                        "Unsupported file type. Supported formats: PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, and JSON."
                     )
                 file_path = os.path.join(
                     UPLOAD_FOLDER, f"{uuid.uuid4().hex}_{filename}"
@@ -530,13 +552,13 @@ def chat_documents():
         try:
             uploaded_files = request.files.getlist("documents")
             if not uploaded_files:
-                raise ValueError("Choose one or more PDF, DOCX, or TXT files.")
+                raise ValueError("Choose one or more supported documents.")
             document_ids = list(session.get("chat_document_ids", []))
             for uploaded_file in uploaded_files[:5]:
                 filename = secure_filename(uploaded_file.filename or "")
                 if not filename or not allowed_file(filename):
                     raise ValueError(
-                        "Only PDF, DOCX, and TXT files are supported."
+                        "Unsupported file type. Supported formats: PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, and JSON."
                     )
                 file_path = os.path.join(
                     UPLOAD_FOLDER, f"{uuid.uuid4().hex}_{filename}"
@@ -645,6 +667,8 @@ def chat():
     except Exception as exception:
         app.logger.exception("Chat request failed")
         return jsonify(success=False, error=str(exception)), 400
+
+
 @app.route("/api/study", methods=["POST"])
 @login_required
 def study():
@@ -668,7 +692,12 @@ def videos():
     if not query:
         return jsonify(success=False, error="Enter a video topic."), 400
     try:
-        return jsonify(success=True, videos=search_videos(query))
+        results = search_videos(query)
+        notice = next(
+            (item.get("notice") for item in results if item.get("notice")),
+            None,
+        )
+        return jsonify(success=True, videos=results, notice=notice)
     except Exception as exception:
         app.logger.exception("Video search failed")
         return jsonify(success=False, error=str(exception)), 400
@@ -1201,10 +1230,28 @@ def apply_saved_user_preferences(response):
 <style id="summarix-global-preferences">
 :root{{--summarix-accent:{accent};--summarix-accent-rgb:{rgb};--summarix-font-size:{font_size};}}
 html{{font-size:var(--summarix-font-size)!important;}}
-html[data-summarix-theme="light"]{{color-scheme:light!important;}}
-html[data-summarix-theme="dark"]{{color-scheme:dark!important;}}
+html[data-summarix-theme="light"]{{
+ color-scheme:light!important;
+ --bg:#f4f6fc!important;--background:#f4f6fc!important;--background-soft:#edf1f8!important;
+ --surface:#fff!important;--surface2:#f7f8fd!important;--surface-hover:#eef1f8!important;
+ --sidebar:#fff!important;--panel:#fff!important;--panel-light:#f7f8fd!important;--input:#f7f8fc!important;
+ --line:rgba(43,54,90,.16)!important;--border:rgba(43,54,90,.16)!important;--border-light:rgba(43,54,90,.24)!important;
+ --text:#1b2340!important;--text-soft:#33415f!important;--muted:#68728c!important;
+ --accent:var(--summarix-accent)!important;--purple:var(--summarix-accent)!important;
+ --primary:var(--summarix-accent)!important;--primary-dark:var(--summarix-accent)!important;
+}}
+html[data-summarix-theme="dark"]{{
+ color-scheme:dark!important;
+ --bg:#0a0d18!important;--background:#07111f!important;--background-soft:#0b192b!important;
+ --surface:#111728!important;--surface2:#0d1221!important;--surface-hover:#171e32!important;
+ --sidebar:#0d1120!important;--panel:#10213a!important;--panel-light:#142943!important;--input:#091729!important;
+ --line:rgba(158,169,210,.14)!important;--border:rgba(163,184,219,.16)!important;--border-light:rgba(163,184,219,.28)!important;
+ --text:#f1f3ff!important;--text-soft:#cfdaeb!important;--muted:#929bb8!important;
+ --accent:var(--summarix-accent)!important;--purple:var(--summarix-accent)!important;
+ --primary:var(--summarix-accent)!important;--primary-dark:var(--summarix-accent)!important;
+}}
 html[data-summarix-theme="light"] body{{
- background:#f3f5fb!important;color:#1c2540!important;
+ background:var(--bg)!important;color:var(--text)!important;
 }}
 html[data-summarix-theme="light"] .panel,
 html[data-summarix-theme="light"] .tool-panel,
@@ -1212,7 +1259,29 @@ html[data-summarix-theme="light"] .result-panel,
 html[data-summarix-theme="light"] .topbar,
 html[data-summarix-theme="light"] .sidebar,
 html[data-summarix-theme="light"] .card,
-html[data-summarix-theme="light"] .quick-link{{
+html[data-summarix-theme="light"] .quick-link,
+html[data-summarix-theme="light"] .profile-overview,
+html[data-summarix-theme="light"] .security-intro,
+html[data-summarix-theme="light"] .summary-card,
+html[data-summarix-theme="light"] .history-panel,
+html[data-summarix-theme="light"] .toolbar,
+html[data-summarix-theme="light"] .table-wrap,
+html[data-summarix-theme="light"] .empty-state,
+html[data-summarix-theme="light"] .no-results,
+html[data-summarix-theme="light"] .sidebar-note,
+html[data-summarix-theme="light"] .panel-footer,
+html[data-summarix-theme="light"] .document-question,
+html[data-summarix-theme="light"] .chat-main,
+html[data-summarix-theme="light"] .chat-sidebar,
+html[data-summarix-theme="light"] .chat-composer,
+html[data-summarix-theme="light"] .copilot-header,
+html[data-summarix-theme="light"] .messages,
+html[data-summarix-theme="light"] .suggestions,
+html[data-summarix-theme="light"] .file-drop,
+html[data-summarix-theme="light"] .empty,
+html[data-summarix-theme="light"] .selected-file-status,
+html[data-summarix-theme="light"] .count-badge,
+html[data-summarix-theme="light"] .copilot{{
  background:#fff!important;color:#1c2540!important;border-color:rgba(43,54,90,.16)!important;
 }}
 html[data-summarix-theme="light"] h1,html[data-summarix-theme="light"] h2,
@@ -1227,6 +1296,25 @@ html[data-summarix-theme="light"] textarea,html[data-summarix-theme="light"] .re
 }}
 html[data-summarix-theme="light"] .profile-dropdown{{background:#fff!important;color:#1c2540!important;}}
 html[data-summarix-theme="light"] .profile-dropdown a{{color:#1c2540!important;}}
+html[data-summarix-theme="light"] .nav-link{{color:#53617c!important;}}
+html[data-summarix-theme="light"] .nav-link.active{{color:#293454!important;background:#eef0f8!important;border-color:#d8deec!important;}}
+html[data-summarix-theme="light"] .brand-subtitle,
+html[data-summarix-theme="light"] .nav-label,
+html[data-summarix-theme="light"] .sidebar-note-title,
+html[data-summarix-theme="light"] .sidebar-note p,
+html[data-summarix-theme="light"] .summary-caption,
+html[data-summarix-theme="light"] .summary-label,
+html[data-summarix-theme="light"] .breadcrumb,
+html[data-summarix-theme="light"] .subtitle,
+html[data-summarix-theme="light"] .field-hint,
+html[data-summarix-theme="light"] .strength-label,
+html[data-summarix-theme="light"] .page-footer,
+html[data-summarix-theme="light"] .panel-subtitle{{color:#68728c!important;}}
+html[data-summarix-theme="light"] .document-row{{border-color:#e1e5ef!important;}}
+html[data-summarix-theme="light"] .document-row:hover{{background:#f3f5fa!important;}}
+html[data-summarix-theme="light"] .message{{background:#f0f2f8!important;color:#1b2340!important;border-color:#dce1ec!important;}}
+html[data-summarix-theme="light"] .message.user{{background:var(--summarix-accent)!important;color:#fff!important;}}
+html[data-summarix-theme="light"] .video-card{{background:#f0f3f9!important;color:#25314d!important;border-color:#dce1ec!important;}}
 button.generate,button.open-chat,.button-primary,.generate{{background:var(--summarix-accent)!important;border-color:var(--summarix-accent)!important;}}
 a:hover,.nav-link.active,.nav-link:hover,.eyebrow,.hero>p,.panel-heading p{{color:var(--summarix-accent)!important;}}
 :focus-visible{{outline-color:var(--summarix-accent)!important;}}

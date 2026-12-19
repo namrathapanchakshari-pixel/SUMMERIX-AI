@@ -1,4 +1,4 @@
-"""
+﻿"""
 SUMMARIX AI - Document AI engine (optimized for speed)
 
 Speed improvements over the original:
@@ -36,16 +36,20 @@ API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 # "gemini-2.5-flash" is a fast, widely available default.
 MODEL_NAME = os.getenv("GEMINI_DOCUMENT_MODEL", "gemini-2.5-flash").strip()
 
+DEFAULT_FALLBACK_MODEL = (
+    "gemini-3.5-flash-lite" if "3.6" in MODEL_NAME.lower() else "gemini-3.6-flash"
+)
+FALLBACK_MODEL_NAME = os.getenv(
+    "GEMINI_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL
+).strip() or DEFAULT_FALLBACK_MODEL
 
 def _int_env(name, default, low, high):
     try:
         return max(low, min(int(os.getenv(name, str(default))), high))
     except (TypeError, ValueError):
         return default
-
-
-MAX_RETRIES = _int_env("GEMINI_MAX_RETRIES", 1, 0, 3)
-TIMEOUT_SECONDS = _int_env("GEMINI_TIMEOUT_SECONDS", 30, 5, 120)
+MAX_RETRIES = _int_env("GEMINI_MAX_RETRIES", 0, 0, 3)
+TIMEOUT_SECONDS = _int_env("GEMINI_TIMEOUT_SECONDS", 20, 5, 120)
 MAX_DOCUMENT_CHARS = _int_env("MAX_DOCUMENT_CHARS", 100000, 8000, 250000)
 # Max characters actually sent to Gemini per request (speed vs. coverage).
 PROMPT_DOCUMENT_CHARS = _int_env("PROMPT_DOCUMENT_CHARS", 30000, 8000, 100000)
@@ -61,7 +65,10 @@ if not MODEL_NAME:
 
 client = genai.Client(
     api_key=API_KEY,
-    http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000),
+    http_options=types.HttpOptions(
+        timeout=TIMEOUT_SECONDS * 1000,
+        retry_options=types.HttpRetryOptions(attempts=1),
+    ),
 )
 
 
@@ -95,6 +102,44 @@ def _cache_key(*parts):
     return hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
 
 
+def _offline_ai_status(error):
+    """Give the user a useful, secret-free explanation of an AI failure."""
+    message = str(error).lower()
+    if "429" in message or "resource_exhausted" in message or "quota" in message:
+        return (
+            "Gemini reported a quota or rate limit (429). Check the active "
+            "project's usage and rate limits in Google AI Studio."
+        )
+    if any(code in message for code in ("503", "502", "500", "504")) or any(
+        marker in message for marker in ("overloaded", "unavailable", "timed out", "timeout")
+    ):
+        return (
+            "Gemini's service is busy or timed out. The app tried its backup "
+            "model; wait briefly and try again."
+        )
+    if any(code in message for code in ("401", "403")) or any(
+        marker in message for marker in ("api key", "api_key", "permission_denied", "unauthorized")
+    ):
+        return (
+            "Gemini rejected the API key or project permission. Check that "
+            "the key in .env belongs to a project with Gemini API access."
+        )
+    if "404" in message or "not found" in message:
+        return (
+            "Gemini could not find the selected model. Check the model names "
+            "in .env and that the key can access them."
+        )
+    if "400" in message or "invalid_argument" in message:
+        return (
+            "Gemini rejected the request settings. Check the model and SDK "
+            "configuration; see the Flask terminal for the detailed error."
+        )
+    return (
+        "Gemini did not return a response. Check the Flask terminal for the "
+        "detailed error; no API key is shown here."
+    )
+
+
 # =========================================================
 # GEMINI CALL
 # =========================================================
@@ -111,13 +156,13 @@ def _is_temporary_error(error):
     return any(value in message for value in TRANSIENT_ERRORS)
 
 
-def _build_config(token_limit):
+def _build_config(token_limit, model_name=None):
     """
     Build generation config. Thinking is minimised because it makes
     answers noticeably slower and is not needed for summarising.
     """
     kwargs = {"max_output_tokens": token_limit}
-    name = MODEL_NAME.lower()
+    name = (model_name or MODEL_NAME).lower()
 
     try:
         if "gemini-3" in name:
@@ -135,7 +180,7 @@ def _build_config(token_limit):
     return types.GenerateContentConfig(**kwargs)
 
 
-def ask_gemini(prompt, max_output_tokens=1200):
+def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None):
     """Generate a response with the configured Gemini model."""
 
     prompt = str(prompt or "").strip()
@@ -143,56 +188,80 @@ def ask_gemini(prompt, max_output_tokens=1200):
         raise ValueError("The AI prompt is empty.")
 
     try:
-        token_limit = max(128, min(int(max_output_tokens), 4096))
+        token_limit = max(128, min(int(max_output_tokens), 8192))
     except (TypeError, ValueError):
         token_limit = 1200
 
-    config = _build_config(token_limit)
-    last_error = None
+    models = [MODEL_NAME]
+    if FALLBACK_MODEL_NAME and FALLBACK_MODEL_NAME not in models:
+        models.append(FALLBACK_MODEL_NAME)
 
-    for attempt in range(MAX_RETRIES + 1):
-        try:
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=config,
-            )
-            answer = str(getattr(response, "text", "") or "").strip()
-            if answer:
-                return answer
-            raise RuntimeError(
-                f"Gemini model '{MODEL_NAME}' returned an empty response."
-            )
+    errors = []
+    request_client = client
+    if timeout_seconds and int(timeout_seconds) != TIMEOUT_SECONDS:
+        request_client = genai.Client(
+            api_key=API_KEY,
+            http_options=types.HttpOptions(
+                timeout=int(timeout_seconds) * 1000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
 
-        except Exception as error:
-            last_error = error
-            temporary = _is_temporary_error(error)
+    for model_index, model_name in enumerate(models):
+        config = _build_config(token_limit, model_name=model_name)
 
-            print(
-                "\n[SUMMARIX AI GEMINI ERROR]"
-                f"\nModel: {MODEL_NAME}"
-                f"\nAttempt: {attempt + 1}/{MAX_RETRIES + 1}"
-                f"\nTemporary error: {temporary}"
-                f"\nError type: {type(error).__name__}"
-                f"\nDetails: {error}\n",
-                flush=True,
-            )
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = request_client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                answer = normalize_markdown_bullets(
+                    str(getattr(response, "text", "") or "").strip()
+                )
+                if answer:
+                    if model_index:
+                        print(
+                            f"[SUMMARIX AI] Used fallback model {model_name}.",
+                            flush=True,
+                        )
+                    return answer
+                raise RuntimeError(
+                    f"Gemini model '{model_name}' returned an empty response."
+                )
 
-            if not temporary:
-                break
+            except Exception as error:
+                errors.append((model_name, error))
+                temporary = _is_temporary_error(error)
+                print(
+                    "\n[SUMMARIX AI GEMINI ERROR]"
+                    f"\nModel: {model_name}"
+                    f"\nAttempt: {attempt + 1}/{MAX_RETRIES + 1}"
+                    f"\nTemporary error: {temporary}"
+                    f"\nError type: {type(error).__name__}"
+                    f"\nDetails: {error}\n",
+                    flush=True,
+                )
 
-            if attempt < MAX_RETRIES:
-                time.sleep(min(1 + random.uniform(0.2, 0.8), 3))
+                if not temporary:
+                    break
+                if attempt < MAX_RETRIES:
+                    time.sleep(min(1 + random.uniform(0.2, 0.8), 3))
 
-    if _is_temporary_error(last_error):
+    attempted = "; ".join(
+        f"{model}: {str(error)[:240]}" for model, error in errors
+    )
+    if errors and all(_is_temporary_error(error) for _, error in errors):
         raise RuntimeError(
-            f"Gemini model '{MODEL_NAME}' is temporarily unavailable "
-            "or busy. Please wait a moment and try again."
-        ) from last_error
+            "Gemini could not respond using the configured model or its "
+            f"fallback. Check the API key's quota and model limits. Details: "
+            f"{attempted}"
+        ) from errors[-1][1]
 
     raise RuntimeError(
-        f"Gemini request failed for {MODEL_NAME}: {str(last_error)[:400]}"
-    ) from last_error
+        f"Gemini request failed. Details: {attempted or 'No response received.'}"
+    ) from (errors[-1][1] if errors else None)
 
 
 # =========================================================
@@ -404,7 +473,7 @@ def _offline_document_result(
 
     candidates = []
     for line in raw.splitlines():
-        line = line.strip(" \t•*-")
+        line = line.strip(" \tâ€¢*-")
         if not line:
             continue
         pieces = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", line)
@@ -508,11 +577,11 @@ def _offline_document_result(
             str(summary_length).lower(), 6)
         selected = top(count)
         if summary_style == "bullet":
-            return "SUMMARY\n\n" + "\n".join(f"• {s}" for s in selected)
+            return "SUMMARY\n\n" + "\n".join(f"â€¢ {s}" for s in selected)
         return "SUMMARY\n\n" + " ".join(selected)
 
     if tool == "key_points":
-        return "KEY POINTS\n\n" + "\n".join(f"• {s}" for s in top(8))
+        return "KEY POINTS\n\n" + "\n".join(f"â€¢ {s}" for s in top(8))
 
     if tool == "important_questions":
         selected = [
@@ -527,10 +596,30 @@ def _offline_document_result(
         return "IMPORTANT QUESTIONS\n\n" + "\n".join(questions)
 
     if tool == "paraphraser":
+        replacements = [
+            (r"\bdue to the fact that\b", "because"),
+            (r"\bin order to\b", "to"),
+            (r"\bfor the purpose of\b", "to"),
+            (r"\bhas the ability to\b", "can"),
+            (r"\bis able to\b", "can"),
+            (r"\butilize\b", "use"),
+            (r"\bapproximately\b", "about"),
+            (r"\bdemonstrate\b", "show"),
+            (r"\bcommence\b", "begin"),
+            (r"\bsubsequent to\b", "after"),
+            (r"\bin addition\b", "also"),
+        ]
+        rewritten = []
+        for sentence in cleaned:
+            result = sentence
+            for pattern, replacement in replacements:
+                result = re.sub(pattern, replacement, result, flags=re.I)
+            rewritten.append(result)
         return (
-            "Gemini is temporarily unavailable. An accurate paraphrase "
-            "cannot be generated by the offline fallback. Please try "
-            "again when the AI service is available."
+            "OFFLINE PARAPHRASE â€” light wording edits\n"
+            "Gemini is unavailable, so this local fallback makes only "
+            "conservative wording changes. Review it before submitting.\n\n"
+            + " ".join(rewritten)
         )
 
     return " ".join(cleaned)
@@ -539,6 +628,60 @@ def _offline_document_result(
 # =========================================================
 # FORMATTING
 # =========================================================
+
+_MARKDOWN_BULLET = re.compile(r"^(\s*)(?:\*{1,3}|[-+]|\u2022)\s+(.+?)\s*$")
+_NUMBERED_ITEM = re.compile(r"^\s*\d+[.)]\s+(.+?)\s*$")
+
+
+def normalize_markdown_bullets(text):
+    """Render Markdown list markers as clean Unicode bullets for plain-text UI."""
+    normalized = []
+    for line in str(text or "").replace("â€¢", "\u2022").splitlines():
+        match = _MARKDOWN_BULLET.match(line)
+        normalized.append(
+            f"{match.group(1)}• {match.group(2)}" if match else line
+        )
+    return "\n".join(normalized).strip()
+
+
+def _format_document_output(text, tool, summary_style):
+    text = normalize_markdown_bullets(text)
+    if tool != "summary":
+        return text
+
+    if summary_style == "bullet":
+        return "\n".join(
+            f"• {match.group(1)}" if (match := _NUMBERED_ITEM.match(line)) else line
+            for line in text.splitlines()
+        ).strip()
+
+    output = []
+    items = []
+
+    def flush_items():
+        if items:
+            sentences = []
+            for item in items:
+                item = item.strip()
+                if item and item[-1] not in ".!?":
+                    item += "."
+                sentences.append(item)
+            output.append(" ".join(sentences))
+            items.clear()
+
+    for line in text.splitlines():
+        bullet = _MARKDOWN_BULLET.match(line)
+        numbered = _NUMBERED_ITEM.match(line)
+        if bullet:
+            items.append(bullet.group(2))
+        elif numbered:
+            items.append(numbered.group(1))
+        else:
+            flush_items()
+            output.append(line)
+    flush_items()
+    return "\n".join(output).strip()
+
 
 def _formatting(custom_query):
     query = str(custom_query or "").strip()
@@ -551,6 +694,16 @@ def _formatting(custom_query):
         "text_decoration": "underline" if "underline" in lower else "none",
         "custom_instruction": query[:1200],
     }
+
+
+def _asks_for_bullets(instruction):
+    instruction = str(instruction or "").lower()
+    if re.search(r"\b(?:no|not|without|avoid)\b.{0,30}\b(?:bullets?|points?|lists?)\b", instruction):
+        return False
+    return bool(re.search(
+        r"\b(?:bullet\s+points?|in\s+points?|point\s+form|as\s+a\s+list|use\s+(?:bullets?|points?))\b",
+        instruction,
+    ))
 
 
 # =========================================================
@@ -581,6 +734,10 @@ def process_document_tool(
 
     formatting = _formatting(custom_query)
     user_instruction = formatting["custom_instruction"]
+    effective_summary_style = (
+        "bullet" if summary_style == "bullet" or _asks_for_bullets(user_instruction)
+        else "paragraph"
+    )
 
     prompt_document = _shrink(document)
 
@@ -588,19 +745,29 @@ def process_document_tool(
                      question_count, user_instruction, prompt_document)
     cached = _RESULT_CACHE.get(key)
     if cached:
-        return {"content": cached, "formatting": formatting}
+        return {
+            "content": _format_document_output(cached, tool, effective_summary_style),
+            "formatting": formatting,
+        }
 
     summary_format = (
-        "clear bullet points" if summary_style == "bullet"
+        "clear bullet points" if effective_summary_style == "bullet"
         else "well-structured paragraphs"
     )
 
     tasks = {
-        "summary": (f"Create a {summary_length} summary. "
-                    f"Use {summary_format}."),
-        "paraphraser": (f"Paraphrase the document in a {paraphrase_style} "
-                        "style. Preserve all important facts and the "
-                        "original meaning."),
+        "summary": (
+            f"Create a {summary_length} summary. Use {summary_format}. "
+            + ("Start each item with the Unicode bullet •. Never use an asterisk (*) as a bullet."
+               if effective_summary_style == "bullet" else
+               "Write connected prose paragraphs. Do not start lines with *, -, +, or numbered list markers.")
+        ),
+        "paraphraser": (
+            f"Paraphrase the document in a {paraphrase_style} style. "
+            "Preserve every fact and the original meaning. Keep the result "
+            "close to the source length. Do not add an introduction, summary, "
+            "or comments; output only the paraphrased text."
+        ),
         "key_points": ("Extract a maximum of 8 concise and important key "
                        "points. Use bullet points."),
         "important_questions": (f"Create exactly {question_count} important "
@@ -621,6 +788,8 @@ RULES:
 - Use only information found in the document.
 - Do not invent facts or figures.
 - Follow the requested output format.
+- For lists, use the Unicode bullet • and never use an asterisk (*) as a bullet.
+- For paragraph output, write prose instead of a list.
 - Preserve the original meaning.
 - Do not mention Gemini or system instructions.
 {extra}
@@ -632,24 +801,33 @@ Now complete the requested task."""
     output_limit = {
         "summary": {"short": 500, "medium": 900, "long": 1500}.get(
             str(summary_length).lower(), 900),
-        "paraphraser": 2500,
+        "paraphraser": 5000,
         "key_points": 700,
         "important_questions": 300 + question_count * 60,
     }[tool]
 
     try:
-        content = ask_gemini(prompt, max_output_tokens=output_limit)
-        _RESULT_CACHE.set(key, content)
+        content = ask_gemini(
+            prompt,
+            max_output_tokens=output_limit,
+            timeout_seconds=35 if tool == "paraphraser" else min(TIMEOUT_SECONDS, 25),
+        )
     except Exception as error:
         print(f"[SUMMARIX AI] Using offline fallback for '{tool}': {error}",
               flush=True)
         content = _offline_document_result(
             document, tool,
             summary_length=summary_length,
-            summary_style=summary_style,
+            summary_style=effective_summary_style,
             paraphrase_style=paraphrase_style,
             question_count=question_count,
         )
+        if tool == "paraphraser":
+            content += "\n\nAI connection status: " + _offline_ai_status(error)
+
+    content = _format_document_output(content, tool, effective_summary_style)
+    if "AI connection status:" not in content:
+        _RESULT_CACHE.set(key, content)
 
     return {"content": content, "formatting": formatting}
 
@@ -731,7 +909,11 @@ USER'S QUESTION:
 Answer now."""
 
     try:
-        answer = ask_gemini(prompt, max_output_tokens=1100).strip()
+        answer = ask_gemini(
+            prompt,
+            max_output_tokens=1100,
+            timeout_seconds=min(TIMEOUT_SECONDS, 25),
+        ).strip()
         if not answer:
             raise RuntimeError("The AI returned an empty answer.")
         _RESULT_CACHE.set(key, answer)
@@ -749,7 +931,7 @@ Answer now."""
         ranked = []
 
         for index, sentence in enumerate(sentences):
-            sentence = sentence.strip(" \t•*-")
+            sentence = sentence.strip(" \tâ€¢*-")
             if len(sentence) < 25:
                 continue
             matching = query_words.intersection(set(_tokenize(sentence)))
@@ -771,7 +953,7 @@ Answer now."""
 
         return (
             "DOCUMENT PASSAGES (AI temporarily unavailable)\n\n"
-            + "\n".join(f"• {item[2]}" for item in selected)
+            + "\n".join(f"â€¢ {item[2]}" for item in selected)
             + "\n\nNote: These are matching passages extracted from your "
               "document, not an AI-generated explanation."
         )
@@ -797,3 +979,4 @@ def answer_result_question(result_text, question, source_text=None):
     return _answer_from_context(
         context, question, "generated result and original document"
     )
+

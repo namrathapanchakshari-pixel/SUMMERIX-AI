@@ -126,7 +126,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
   <a class="nav-link" href="{{ url_for('user_logout') }}"><span class="nav-icon">↗</span> Sign out</a>
  </nav>
  <div class="side-spacer"></div>
- <div class="sidebar-note"><strong>Your preferences</strong>Settings on this device are saved automatically in this browser.</div>
+ <div class="sidebar-note"><strong>Your preferences</strong>Theme and accessibility preferences are saved to your account.</div>
  <div class="side-footer">SUMMARIX AI · Version 1.0</div>
 </aside>
 
@@ -135,16 +135,16 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
 <div class="content">
  <div class="eyebrow">Preferences &amp; protection</div>
  <h1>Settings<span style="color:var(--accent)">.</span></h1>
- <p class="subtitle">Personalize your workspace, improve accessibility, set AI defaults, and manage your account security.</p>
+ <p class="subtitle">Choose your appearance and manage account security.</p>
 
  {% if message %}<div class="flash success" role="status">{{ message }}</div>{% endif %}
  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
 
- <div class="section-heading"><h2>Appearance</h2><p>Choose how SUMMARIX AI looks on this device.</p></div>
+ <div class="section-heading"><h2>Appearance</h2><p>Choose how SUMMARIX AI looks across your account.</p></div>
  <section class="panel">
-  <div class="panel-header"><h3>Workspace appearance</h3><p>Your selections apply immediately and are remembered in this browser.</p></div>
+  <div class="panel-header"><h3>Workspace appearance</h3><p>Your choices apply immediately and sync to your account.</p></div>
   <div class="panel-body">
-   <div class="setting-row"><div class="setting-copy"><strong>Theme</strong><p>Use a light, dark, or system-matched interface.</p></div><div class="setting-control"><select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System default</option></select></div></div>
+   <div class="setting-row"><div class="setting-copy"><strong>Theme</strong><p>Use a light, dark, or match your device setting.</p></div><div class="setting-control"><select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match device</option></select></div></div>
    <div class="setting-row"><div class="setting-copy"><strong>Accent color</strong><p>Choose your preferred highlight color.</p></div><div class="colors setting-control">
     <button class="swatch" type="button" data-accent="purple" style="background:#a18aff" aria-label="Purple accent" aria-pressed="true"></button>
     <button class="swatch" type="button" data-accent="blue" style="background:#60a5fa" aria-label="Blue accent" aria-pressed="false"></button>
@@ -152,23 +152,10 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
     <button class="swatch" type="button" data-accent="rose" style="background:#fb7185" aria-label="Rose accent" aria-pressed="false"></button>
     <button class="swatch" type="button" data-accent="amber" style="background:#fbbf24" aria-label="Amber accent" aria-pressed="false"></button>
    </div></div>
-  </div>
- </section>
-
- <div class="section-heading"><h2>Accessibility</h2><p>Adjust readability and interface motion to your comfort.</p></div>
- <section class="panel"><div class="panel-body">
-  <div class="setting-row"><div class="setting-copy"><strong>Text size</strong><p>Increase or reduce the overall interface text size.</p></div><div class="setting-control"><select id="fontSize"><option value="13px">Small</option><option value="14px">Default</option><option value="16px">Large</option><option value="18px">Extra large</option></select></div></div>
+  <div class="setting-row"><div class="setting-copy"><strong>Text size</strong><p>Increase or reduce the overall interface text size.</p></div><div class="setting-control"><select id="fontSize"><option value="13px">Small</option><option value="14px">Default</option><option value="16px">Large</option></select></div></div>
   <div class="setting-row"><div class="setting-copy"><strong>Layout density</strong><p>Compact layouts fit more content on screen.</p></div><div class="setting-control"><select id="density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div></div>
   <div class="setting-row"><div class="setting-copy"><strong>Reduced motion</strong><p>Minimize interface transitions and animations.</p></div><label class="toggle"><input id="reducedMotion" type="checkbox"><span></span></label></div>
- </div></section>
-
- <div class="section-heading"><h2>AI preferences</h2><p>Set your preferred defaults for future document tasks.</p></div>
- <section class="panel"><div class="panel-body">
-  <div class="setting-row"><div class="setting-copy"><strong>Default AI tool</strong><p>Choose the tool you normally open first.</p></div><div class="setting-control"><select id="defaultTool"><option value="summary">Summarizer</option><option value="paraphraser">Paraphraser</option><option value="key_points">Key points</option><option value="important_questions">Important questions</option><option value="chatbot">AI chatbot</option></select></div></div>
-  <div class="setting-row"><div class="setting-copy"><strong>Summary length</strong><p>Preferred length when generating summaries.</p></div><div class="setting-control"><select id="summaryLength"><option value="short">Short</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></div></div>
-  <div class="setting-row"><div class="setting-copy"><strong>Answer style</strong><p>Preferred level of detail for AI responses.</p></div><div class="setting-control"><select id="answerStyle"><option value="concise">Concise</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></div></div>
-  <div class="setting-row"><div class="setting-copy"><strong>Preferred output format</strong><p>Default format preference for supported tools.</p></div><div class="setting-control"><select id="outputFormat"><option value="paragraph">Paragraph</option><option value="bullets">Bullet points</option><option value="numbered">Numbered list</option><option value="table">Table</option></select></div></div>
-  <div class="form-actions"><span class="help" id="saveStatus" role="status">Preferences save automatically in this browser.</span><button class="button" type="button" id="resetPreferences">Reset preferences</button></div>
+  <div class="form-actions"><span class="help" id="saveStatus" role="status">Changes save automatically to your account.</span><button class="button" type="button" id="resetPreferences">Reset appearance</button></div>
  </div></section>
 
  <div class="section-heading"><h2>Password and security</h2><p>Change your local password if your account uses password sign-in.</p></div>
@@ -176,7 +163,6 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
   <div class="panel-header"><h3>Change password</h3><p>Your current password is verified by the server.</p></div>
   <div class="panel-body">
    <form method="post" action="{{ url_for('user_settings') }}" id="passwordForm"><input type="hidden" name="action" value="password">
-    <input type="hidden" name="action" value="password">
     <div class="field"><label for="current_password">Current password</label><div class="password-wrap"><input id="current_password" name="current_password" type="password" autocomplete="current-password" placeholder="Enter current password" required><button class="toggle-password" type="button" data-target="current_password">Show</button></div></div>
     <div class="field"><label for="new_password">New password</label><div class="password-wrap"><input id="new_password" name="new_password" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required><button class="toggle-password" type="button" data-target="new_password">Show</button></div><small class="help" id="strengthLabel">Use a unique password with a mix of characters.</small></div>
     <div class="field"><label for="confirm_password">Confirm new password</label><div class="password-wrap"><input id="confirm_password" name="confirm_password" type="password" minlength="8" autocomplete="new-password" placeholder="Enter new password again" required><button class="toggle-password" type="button" data-target="confirm_password">Show</button></div><small class="help" id="matchMessage" aria-live="polite"></small></div>
@@ -185,13 +171,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
   </div>
  </section>
 
- <div class="section-heading"><h2>Account and history</h2><p>Quick links to account information and your personal documents.</p></div>
- <div class="quick-links">
-  <a class="quick-link" href="{{ url_for('user_profile') }}"><strong>My profile ↗</strong><small>Edit your username and email.</small></a>
-  <a class="quick-link" href="{{ url_for('user_history') }}"><strong>Document history ↗</strong><small>Review your uploaded documents and saved results.</small></a>
-  <a class="quick-link" href="{{ url_for('workspace') }}"><strong>AI workspace ↗</strong><small>Return to your document tools.</small></a>
- </div>
- <p class="footer">SUMMARIX AI · Settings are stored locally on this browser. Account security is handled by the server.</p>
+ <p class="footer">Appearance settings are saved to your account. Password changes are protected by server-side verification.</p>
 </div>
 </main>
 
@@ -201,15 +181,11 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
     const KEY = "summarix_user_preferences_v1";
 
     const defaults = {
-        theme: "dark",
+        theme: "system",
         accent: "purple",
         fontSize: "14px",
         density: "comfortable",
-        reducedMotion: false,
-        defaultTool: "summary",
-        summaryLength: "balanced",
-        answerStyle: "balanced",
-        outputFormat: "paragraph"
+        reducedMotion: false
     };
 
     const accents = {
@@ -236,18 +212,6 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
         return "14px";
     }
 
-    function lengthToServer(value) {
-        if (value === "short") return "short";
-        if (value === "detailed") return "long";
-        return "medium";
-    }
-
-    function lengthFromServer(value) {
-        if (value === "short") return "short";
-        if (value === "long") return "detailed";
-        return "balanced";
-    }
-
     function applyPreferences() {
         const root = document.documentElement;
 
@@ -260,27 +224,28 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
         }
 
         root.dataset.theme = theme;
+        root.dataset.summarixTheme = theme;
         root.dataset.density = prefs.density;
+        root.dataset.summarixDensity = prefs.density;
         root.dataset.motion = prefs.reducedMotion
             ? "reduced"
             : "normal";
+        root.dataset.summarixMotion = root.dataset.motion;
 
         root.style.setProperty("--font-size", prefs.fontSize);
+        root.style.setProperty("--summarix-font-size", prefs.fontSize);
 
         const accent = accents[prefs.accent] || accents.purple;
 
         root.style.setProperty("--accent", accent[0]);
         root.style.setProperty("--accent-rgb", accent[1]);
+        root.style.setProperty("--summarix-accent", accent[0]);
+        root.style.setProperty("--summarix-accent-rgb", accent[1]);
 
         $("theme").value = prefs.theme;
         $("fontSize").value = prefs.fontSize;
         $("density").value = prefs.density;
         $("reducedMotion").checked = !!prefs.reducedMotion;
-        $("defaultTool").value = prefs.defaultTool;
-        $("summaryLength").value = prefs.summaryLength;
-        $("answerStyle").value = prefs.answerStyle;
-        $("outputFormat").value = prefs.outputFormat;
-
         document.querySelectorAll("[data-accent]").forEach(button => {
             button.setAttribute(
                 "aria-pressed",
@@ -296,59 +261,54 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
             font_size: fontToServer(prefs.fontSize),
             layout_density: prefs.density,
             reduced_motion: prefs.reducedMotion,
-            default_tool: prefs.defaultTool,
-            summary_length: lengthToServer(prefs.summaryLength),
-            answer_style: prefs.answerStyle
         };
     }
 
-    async function savePreferences() {
-        const status = $("saveStatus");
+    let saveQueue = Promise.resolve();
+    let saveRevision = 0;
 
+    function savePreferences() {
+        const status = $("saveStatus");
+        const revision = ++saveRevision;
+        const payload = serverPayload();
         applyPreferences();
 
-        // Keep the output format preference in this browser.
         try {
-            localStorage.setItem(
-                KEY,
-                JSON.stringify(prefs)
-            );
+            localStorage.setItem(KEY, JSON.stringify(prefs));
         } catch (error) {
             console.warn("Browser storage unavailable:", error);
         }
 
-        status.textContent = "Saving preferences...";
-
-        try {
-            const response = await fetch("/api/user-settings", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify(serverPayload())
-            });
-
-            const data = await response.json();
-
-            if (!response.ok || !data.success) {
-                throw new Error(
-                    data.error || "Unable to save your preferences."
-                );
+        status.textContent = "Saving to your account...";
+        saveQueue = saveQueue.catch(() => {}).then(async () => {
+            try {
+                const response = await fetch("/api/user-settings", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json"
+                    },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || "Unable to save your preferences.");
+                }
+                if (revision === saveRevision) {
+                    status.textContent = "Preferences saved to your account.";
+                }
+            } catch (error) {
+                console.error("Settings save error:", error);
+                if (revision === saveRevision) {
+                    status.textContent = "Could not save to your account. " + error.message;
+                }
             }
-
-            status.textContent = "✓ Preferences saved successfully.";
-
-        } catch (error) {
-            console.error("Settings save error:", error);
-
-            status.textContent =
-                "Could not save to your account. " + error.message;
-        }
+        });
+        return saveQueue;
     }
 
     async function loadPreferences() {
-        // Browser fallback for output format and initial display.
+        // Apply cached appearance immediately while account settings load.
         try {
             const stored = JSON.parse(
                 localStorage.getItem(KEY) || "{}"
@@ -384,10 +344,6 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
             prefs.fontSize = fontFromServer(saved.font_size);
             prefs.density = saved.layout_density || defaults.density;
             prefs.reducedMotion = Boolean(saved.reduced_motion);
-            prefs.defaultTool = saved.default_tool || defaults.defaultTool;
-            prefs.summaryLength = lengthFromServer(saved.summary_length);
-            prefs.answerStyle = saved.answer_style || defaults.answerStyle;
-
             applyPreferences();
 
             $("saveStatus").textContent =
@@ -427,27 +383,6 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
             prefs.accent = button.dataset.accent;
             savePreferences();
         });
-    });
-
-    // AI preferences
-    $("defaultTool").addEventListener("change", event => {
-        prefs.defaultTool = event.target.value;
-        savePreferences();
-    });
-
-    $("summaryLength").addEventListener("change", event => {
-        prefs.summaryLength = event.target.value;
-        savePreferences();
-    });
-
-    $("answerStyle").addEventListener("change", event => {
-        prefs.answerStyle = event.target.value;
-        savePreferences();
-    });
-
-    $("outputFormat").addEventListener("change", event => {
-        prefs.outputFormat = event.target.value;
-        savePreferences();
     });
 
     // Reset preferences

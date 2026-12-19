@@ -2,7 +2,7 @@
 
 SUMMARIX AI is a Flask study workspace for document summaries, key points,
 paraphrasing, study questions, document Q&A, and a learning copilot. It accepts
-PDF, DOCX, and TXT documents.
+PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, Markdown, and JSON documents.
 
 ## Run locally on Windows
 
@@ -35,8 +35,10 @@ to retain your local database, documents, saved results, and credentials.
 
 - `GEMINI_API_KEY`: required Google AI Studio key.
 - `GEMINI_DOCUMENT_MODEL`: model identifier available to your key.
-- `GEMINI_TIMEOUT_SECONDS`: per-request timeout, default 30 seconds.
-- `GEMINI_MAX_RETRIES`: transient-error retries, default 1.
+- `GEMINI_FALLBACK_MODEL`: second model to try if the primary is busy, default
+  `gemini-3.6-flash`.
+- `GEMINI_TIMEOUT_SECONDS`: per-model timeout, default 20 seconds.
+- `GEMINI_MAX_RETRIES`: retries per model after transient errors, default 0.
 - `MAX_DOCUMENT_CHARS`: maximum extracted document text retained, default
   100,000 characters.
 - `PROMPT_DOCUMENT_CHARS`: maximum text sent for document generation, default
@@ -46,3 +48,7 @@ to retain your local database, documents, saved results, and credentials.
 
 Uploaded document extraction is local. Relevant passages are selected before
 the AI request; the selected text is sent to the configured Gemini API.
+PowerPoint, Excel, and legacy XLS support uses packages listed in
+`requirements.txt`; install them with `pip install -r requirements.txt`.
+Scanned PDFs are not OCR processed, and legacy `.doc` / `.ppt` files should be
+saved as `.docx` / `.pptx` first.

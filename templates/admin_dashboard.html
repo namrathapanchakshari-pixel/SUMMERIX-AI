@@ -120,7 +120,10 @@
                 <span class="status-label">Last 7 days</span>
             </div>
 
-            <div class="chart-grid">
+            <div class="chart-grid"
+                 data-chart-labels='{{ chart_labels | tojson }}'
+                 data-user-values='{{ user_chart_data | tojson }}'
+                 data-document-values='{{ document_chart_data | tojson }}'>
                 <div class="chart-box">
                     <h3>User registrations</h3>
                     <div class="simple-chart" id="userChart"></div>
@@ -185,10 +188,14 @@
     </main>
 </div>
 
+<script type="application/json" id="chart-labels-data">{{ chart_labels | tojson }}</script>
+<script type="application/json" id="user-chart-data">{{ user_chart_data | tojson }}</script>
+<script type="application/json" id="document-chart-data">{{ document_chart_data | tojson }}</script>
+
 <script>
-    const chartLabels = {{ chart_labels | tojson }};
-    const userValues = {{ user_chart_data | tojson }};
-    const documentValues = {{ document_chart_data | tojson }};
+    const chartLabels = JSON.parse(document.getElementById('chart-labels-data').textContent);
+    const userValues = JSON.parse(document.getElementById('user-chart-data').textContent);
+    const documentValues = JSON.parse(document.getElementById('document-chart-data').textContent);
 
     function renderMiniChart(elementId, labels, values) {
         const container = document.getElementById(elementId);

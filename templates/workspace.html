@@ -186,8 +186,33 @@
 
 </header>
 
+<script>
+(() => {
+    const button = document.getElementById("profileMenuButton");
+    const menu = document.getElementById("profileDropdown");
+    const wrap = document.getElementById("profileMenuWrap");
+    if (!button || !menu || !wrap) return;
 
-
+    const close = () => {
+        menu.classList.remove("open");
+        button.setAttribute("aria-expanded", "false");
+    };
+    button.addEventListener("click", event => {
+        event.stopPropagation();
+        const open = menu.classList.toggle("open");
+        button.setAttribute("aria-expanded", String(open));
+    });
+    document.addEventListener("click", event => {
+        if (!wrap.contains(event.target)) close();
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            close();
+            button.focus();
+        }
+    });
+})();
+</script>
 <main class="workspace">
 
     <section class="hero">
@@ -222,9 +247,9 @@
 
                 <label class="file-drop" for="workspaceDocument">
 
-                    <input id="workspaceDocument" type="file" name="document" accept=".pdf,.docx,.txt">
+                    <input id="workspaceDocument" type="file" name="document" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json">
 
-                    <b>Upload PDF, DOCX, or TXT</b>
+                    <b>Upload PDF, Word, PowerPoint, Excel, or text</b>
 
                     <small>Click to choose a file · Maximum file size: 25 MB</small>
 
@@ -428,7 +453,7 @@
 
             <div class="sidebar-title">DOCUMENTS</div>
 
-            <label class="add-files" for="chatFiles">＋ Add PDF / DOCX / TXT<input class="chat-file-input" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.txt" multiple></label>
+            <label class="add-files" for="chatFiles">＋ Add documents<input class="chat-file-input" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json" multiple></label>
 
             <div class="doc-list" id="docList"></div>
 
@@ -460,7 +485,7 @@
 
             </div>
 
-            <div class="suggestions" id="suggestions"><button type="button">Explain a topic simply</button><button type="button">Make a study plan</button><button type="button">Help me write code</button><button type="button">Recommend learning videos</button></div>
+            <div class="suggestions" id="suggestions"><button type="button">Explain a topic simply</button><button type="button">Answer a question</button></div>
 
             <div class="messages" id="messages"></div>
 
@@ -468,9 +493,9 @@
 
             <div class="chat-composer">
 
-                <textarea id="chatInput" placeholder="Ask anything…"></textarea>
+                <textarea id="chatInput" placeholder="Ask a question or enter a topic..."></textarea>
 
-                <div><button id="voiceButton" title="Voice input" type="button">🎙</button><button id="videoButton" type="button">▶ Videos</button><button id="exportButton" type="button">Export</button><button class="send" id="sendButton" type="button">Send ↑</button></div>
+                <div class="chat-actions"><button id="videoButton" type="button">&#9654; YouTube</button><button class="send" id="sendButton" type="button">Send &#8593;</button></div>
 
             </div>
 
@@ -479,6 +504,16 @@
     </div>
 
 </aside>
+<script>
+(() => {
+    const panel = document.getElementById("copilot");
+    const input = document.getElementById("chatInput");
+    const show = () => { panel?.classList.remove("hidden"); input?.focus(); };
+    document.getElementById("openChat")?.addEventListener("click", show);
+    document.getElementById("chatFab")?.addEventListener("click", show);
+    document.getElementById("closeChat")?.addEventListener("click", () => panel?.classList.add("hidden"));
+})();
+</script>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -521,7 +556,7 @@ const workspaceDocument = $("workspaceDocument");
 const workspaceFileStatus = $("workspaceFileStatus");
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const ALLOWED_UPLOAD_EXTENSIONS = ["pdf", "docx", "txt"];
+const ALLOWED_UPLOAD_EXTENSIONS = ["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "txt", "csv", "md", "json"];
 
 if (workspaceDocument && workspaceFileStatus) {
     workspaceDocument.addEventListener("change", () => {
@@ -541,7 +576,7 @@ if (workspaceDocument && workspaceFileStatus) {
 
         if (!ALLOWED_UPLOAD_EXTENSIONS.includes(extension)) {
             workspaceFileStatus.textContent =
-                "Unsupported file type. Choose a PDF, DOCX, or TXT file.";
+                "Unsupported format. Choose PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, or JSON.";
             workspaceFileStatus.classList.add("is-error");
             workspaceDocument.value = "";
             return;
@@ -633,12 +668,19 @@ const preferences = () => ({
 });
 
 // Display a chat message
+function normalizeChatBullets(text) {
+    return String(text || "").split(/\r?\n/).map(line => {
+        const match = line.match(/^(\s*)(?:\*{1,3}|[-+])\s+(.+)$/);
+        return match ? `${match[1]}• ${match[2]}` : line;
+    }).join("\n");
+}
+
 function bubble(role, text, sources = []) {
     const box = document.createElement("article");
     box.className = `message ${role}`;
 
     const body = document.createElement("div");
-    body.textContent = text;
+    body.textContent = role === "assistant" ? normalizeChatBullets(text) : text;
     box.append(body);
 
     if (sources.length) {
@@ -646,21 +688,6 @@ function bubble(role, text, sources = []) {
         s.className = "sources";
         s.textContent = "Sources: " + sources.join(" · ");
         box.append(s);
-    }
-
-    if (role === "assistant" && "speechSynthesis" in window) {
-        const speak = document.createElement("button");
-        speak.className = "speak";
-        speak.type = "button";
-        speak.textContent = "🔊 Listen";
-
-        speak.onclick = () => {
-            speechSynthesis.speak(
-                new SpeechSynthesisUtterance(text)
-            );
-        };
-
-        box.append(speak);
     }
 
     $("messages").append(box);
@@ -678,7 +705,7 @@ function render() {
             "assistant",
             mode === "document"
                 ? "Add a document, then ask a question. I will cite the relevant pages."
-                : "Hello! I’m your SUMMARIX AI Copilot. What would you like to learn or create?"
+                : "Hi! Ask me anything, or enter a topic and tap YouTube for video recommendations."
         );
     } else {
         conversation.forEach(m => {
@@ -911,7 +938,7 @@ if (chatFiles) {
 
         if (!selectedFiles.length) return;
 
-        const allowed = new Set(["pdf", "docx", "txt"]);
+        const allowed = new Set(["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "txt", "csv", "md", "json"]);
 
         const invalid = selectedFiles.find(file => {
             const ext = file.name.includes(".")
@@ -928,7 +955,7 @@ if (chatFiles) {
 
             alert(
                 !allowed.has(ext)
-                    ? `Unsupported file type: ${invalid.name}. Choose PDF, DOCX, or TXT.`
+                    ? `Unsupported file type: ${invalid.name}. Choose PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, or JSON.`
                     : `${invalid.name} is larger than 25 MB.`
             );
 
@@ -961,37 +988,53 @@ if (chatFiles) {
 
 // YouTube video recommendations
 $("videoButton").onclick = async () => {
-    const q =
-        $("chatInput").value.trim() ||
-        conversation.at(-1)?.content;
+    const previousQuestion = [...conversation].reverse().find(message => message.role === "user");
+    const query = $("chatInput").value.trim() || (previousQuestion && previousQuestion.content.trim());
 
-    if (!q) return;
+    if (!query) {
+        bubble("assistant", "Type a topic or question, then click YouTube to get video recommendations.");
+        $("chatInput").focus();
+        return;
+    }
 
-    bubble("user", `Find YouTube videos about ${q}`);
+    bubble("user", `Find YouTube videos about ${query}`);
+    const pending = bubble("assistant", "Searching YouTube...");
 
     try {
         const data = await api("/api/chat/videos", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ query: q })
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query })
         });
 
-        data.videos.forEach(v => {
-            const a = document.createElement("a");
+        pending.remove();
+        if (data.notice) bubble("assistant", data.notice);
 
-            a.className = "video-card";
-            a.href = v.url;
-            a.target = "_blank";
-            a.rel = "noopener noreferrer";
-            a.textContent = `▶ ${v.title} — ${v.channel}`;
+        for (const video of data.videos || []) {
+            const card = document.createElement("a");
+            card.className = "video-card";
+            card.href = video.url;
+            card.target = "_blank";
+            card.rel = "noopener noreferrer";
 
-            $("messages").append(a);
-        });
+            if (video.thumbnail) {
+                const image = document.createElement("img");
+                image.src = video.thumbnail;
+                image.alt = "";
+                image.loading = "lazy";
+                card.append(image);
+            }
 
-    } catch (e) {
-        bubble("assistant", e.message);
+            const label = document.createElement("span");
+            label.textContent = video.search_only
+                ? "Open YouTube search results"
+                : `${video.title} — ${video.channel}`;
+            card.append(label);
+            $("messages").append(card);
+        }
+        $("messages").scrollTop = $("messages").scrollHeight;
+    } catch (error) {
+        pending.textContent = error.message;
     }
 };
 
@@ -1093,30 +1136,6 @@ $("exportButton").onclick = async () => {
     }
 };
 
-// Voice input
-const Recognition =
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition;
-
-$("voiceButton").onclick = () => {
-    if (!Recognition) {
-        return alert("Voice input is supported in Chrome and Edge.");
-    }
-
-    const r = new Recognition();
-
-    r.lang =
-        $("language").value === "Hindi"
-            ? "hi-IN"
-            : "en-US";
-
-    r.onresult = e => {
-        $("chatInput").value += e.results[0][0].transcript;
-    };
-
-    r.start();
-};
-
 // Open and close Copilot
 function openCopilot() {
     $("copilot").classList.remove("hidden");
@@ -1129,44 +1148,6 @@ $("chatFab").onclick = openCopilot;
 $("closeChat").onclick = () => {
     $("copilot").classList.add("hidden");
 };
-
-// Profile dropdown interactions
-const profileMenuButton = $("profileMenuButton");
-const profileDropdown = $("profileDropdown");
-const profileMenuWrap = $("profileMenuWrap");
-
-function closeProfileMenu() {
-    if (!profileMenuButton || !profileDropdown) return;
-
-    profileDropdown.classList.remove("open");
-    profileMenuButton.setAttribute("aria-expanded", "false");
-}
-
-if (profileMenuButton && profileDropdown && profileMenuWrap) {
-    profileMenuButton.addEventListener("click", event => {
-        event.stopPropagation();
-
-        const isOpen = profileDropdown.classList.toggle("open");
-
-        profileMenuButton.setAttribute(
-            "aria-expanded",
-            String(isOpen)
-        );
-    });
-
-    document.addEventListener("click", event => {
-        if (!profileMenuWrap.contains(event.target)) {
-            closeProfileMenu();
-        }
-    });
-
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-            closeProfileMenu();
-            profileMenuButton.focus();
-        }
-    });
-}
 
 // Initialize Copilot
 render();

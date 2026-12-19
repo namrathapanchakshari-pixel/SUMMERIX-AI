@@ -33,7 +33,11 @@ ENV_PATH = os.path.join(BASE_DIR, ".env")
 load_dotenv(ENV_PATH, override=True)
 
 # Import only after loading environment variables
-from ai_summarizer import ask_gemini
+from ai_summarizer import (
+    ask_gemini,
+    normalize_markdown_bullets,
+    TIMEOUT_SECONDS,
+)
 
 
 # ============================================================
@@ -41,6 +45,7 @@ from ai_summarizer import ask_gemini
 # ============================================================
 
 CHAT_MAX_TOKENS = 900
+COPILOT_TIMEOUT_SECONDS = min(TIMEOUT_SECONDS, 25)
 
 STUDY_MAX_TOKENS = {
     "quiz": 1400,
@@ -309,7 +314,7 @@ INSTRUCTIONS:
 1. Understand the latest user question.
 2. Maintain conversation context.
 3. Avoid unnecessary repetition.
-4. Use Markdown formatting when useful.
+4. Use paragraphs by default; for requested lists, start each item with •, never *.
 5. Never invent document information.
 6. Never claim to read unavailable documents.
 
@@ -384,20 +389,37 @@ def chat_reply(
         preferences=preferences
     )
 
-    # One Gemini call; retry handling belongs to ai_summarizer.
-    answer = _clean_text(
-        ask_gemini(
-            prompt,
-            max_output_tokens=CHAT_MAX_TOKENS
+    try:
+        answer = _clean_text(
+            ask_gemini(
+                prompt,
+                max_output_tokens=CHAT_MAX_TOKENS,
+                timeout_seconds=COPILOT_TIMEOUT_SECONDS,
+            )
         )
-    )
+    except Exception as error:
+        passages = relevant_context(latest, documents or [], limit=3)
+        if not passages:
+            raise
+        excerpts = "\n\n".join(
+            f"[{_clean_text(item.get('source', 'Document'))} — "
+            f"{_clean_text(item.get('location', 'section'))}]\n"
+            f"{_clean_text(item.get('text', ''))[:900]}"
+            for item in passages
+        )
+        answer = (
+            "Gemini is currently unavailable, so this is a local passage "
+            "match rather than an AI-generated explanation.\n\n"
+            f"{excerpts}"
+        )
+        print(f"[SUMMARIX AI] Copilot used local passages: {error}", flush=True)
 
     if not answer:
         raise RuntimeError(
             "Gemini returned an empty response. Please try again."
         )
 
-    return answer, sources
+    return normalize_markdown_bullets(answer), sources
 
 
 # ============================================================
@@ -494,19 +516,37 @@ DOCUMENT EXCERPTS:
 Generate the requested result:
 """
 
-    answer = _clean_text(
-        ask_gemini(
-            prompt,
-            max_output_tokens=STUDY_MAX_TOKENS[action]
+    try:
+        answer = _clean_text(
+            ask_gemini(
+                prompt,
+                max_output_tokens=STUDY_MAX_TOKENS[action],
+                timeout_seconds=COPILOT_TIMEOUT_SECONDS,
+            )
         )
-    )
+    except Exception as error:
+        passages = relevant_context(topic, documents or [], limit=4)
+        if not passages:
+            raise
+        excerpts = "\n\n".join(
+            f"[{_clean_text(item.get('source', 'Document'))} — "
+            f"{_clean_text(item.get('location', 'section'))}]\n"
+            f"{_clean_text(item.get('text', ''))[:900]}"
+            for item in passages
+        )
+        answer = (
+            "Gemini is currently unavailable, so the study tool is showing "
+            "relevant document passages instead of generated study content.\n\n"
+            f"{excerpts}"
+        )
+        print(f"[SUMMARIX AI] Study tool used local passages: {error}", flush=True)
 
     if not answer:
         raise RuntimeError(
             "The study response was empty. Please try again."
         )
 
-    return answer, sources
+    return normalize_markdown_bullets(answer), sources
 
 
 # ============================================================
@@ -554,7 +594,9 @@ def search_videos(query, max_results=5):
             "url": (
                 "https://www.youtube.com/results?search_query="
                 + quote_plus(query)
-            )
+            ),
+            "search_only": True,
+            "notice": "Could not load individual videos from the YouTube API. Showing YouTube search results instead."
         }
     ]
 
@@ -563,6 +605,9 @@ def search_videos(query, max_results=5):
     )
 
     if not api_key:
+        fallback[0]["notice"] = (
+            "YOUTUBE_API_KEY was not loaded. Showing YouTube search results instead."
+        )
         return fallback
 
     try:
@@ -636,15 +681,19 @@ def search_videos(query, max_results=5):
 
             return videos
 
+        fallback[0]["notice"] = (
+            "The YouTube API returned no video results. Showing YouTube search results instead."
+        )
         return fallback
 
-    except requests.RequestException as error:
-
-        print(
-            "YouTube Search Error:",
-            str(error)
+    except (requests.RequestException, ValueError) as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        reason = f" (HTTP {status})" if status else ""
+        fallback[0]["notice"] = (
+            "YouTube API request failed" + reason +
+            ". Check that YouTube Data API v3 is enabled and the key's API restrictions and quota are valid. Showing YouTube search results instead."
         )
-
+        print("YouTube Search Error:", type(error).__name__, reason, flush=True)
         return fallback
 
 
