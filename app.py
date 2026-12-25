@@ -1596,6 +1596,9 @@ def api_user_settings():
         "summary_length": {"short", "medium", "long"},
         "answer_style": {"concise", "balanced", "detailed"},
         "output_format": {"paragraph", "bullets", "table"},
+        "rag_top_k": {"1", "2", "3", "4", "5", "6", "8"},
+        "rag_citations": {"true", "false"},
+        "rag_fallback": {"true", "false"},
     }
     current = get_user_settings(user_id)
     values = {}
