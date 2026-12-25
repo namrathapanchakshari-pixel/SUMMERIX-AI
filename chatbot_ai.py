@@ -338,17 +338,17 @@ def _build_chat_prompt(
 
         detail_rule = "Provide balanced explanations."
 
-        citations_enabled = str(
-            (preferences or {}).get("rag_citations", "true")
-        ).lower() == "true"
-        citation_rule = (
-            "When using document excerpts, cite using:\n"
-            "[Source: filename - page/section]\n"
-            "Only use source labels actually supplied."
-            if citations_enabled
-            else "Do not invent citations. If source labels are useful, mention "
-                 "the document name only without fabricated page or section details."
-        )
+    citations_enabled = str(
+        (preferences or {}).get("rag_citations", "true")
+    ).lower() == "true"
+    citation_rule = (
+        "When using document excerpts, cite using:\n"
+        "[Source: filename - page/section]\n"
+        "Only use source labels actually supplied."
+        if citations_enabled
+        else "Do not invent citations. If source labels are useful, mention "
+             "the document name only without fabricated page or section details."
+    )
 
     history = _build_history(messages)
 
