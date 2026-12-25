@@ -38,7 +38,7 @@ from ai_summarizer import (
     normalize_markdown_bullets,
     TIMEOUT_SECONDS,
 )
-from rag_engine import retrieve_relevant_chunks
+from rag_engine import retrieve_hybrid_chunks, retrieve_relevant_chunks
 
 
 # ============================================================
@@ -107,7 +107,7 @@ def relevant_context(
         return []
 
     try:
-        semantic_chunks = retrieve_relevant_chunks(
+        semantic_chunks = retrieve_hybrid_chunks(
             question,
             documents,
             limit=limit,
@@ -296,6 +296,13 @@ def _build_chat_prompt(
         _clean_text(preferences.get("detail"))
         or "balanced"
     )
+    answer_mode = _clean_text(preferences.get("answer_mode")).lower()
+    if answer_mode == "summary":
+        answer_mode_rule = "Answer as a concise structured summary with 3-5 key points."
+    elif answer_mode == "exam":
+        answer_mode_rule = "Use exam-friendly structure: key concept, explanation, and a short practice question."
+    else:
+        answer_mode_rule = "Explain the concept clearly for a student; define key terms briefly."
 
     if mode == "document":
 
@@ -366,6 +373,9 @@ LANGUAGE: {language}
 DETAIL LEVEL: {detail}
 {detail_rule}
 
+ANSWER MODE:
+{answer_mode_rule}
+
 MODE:
 {mode_rule}
 
@@ -429,6 +439,13 @@ def chat_reply(
         limit=rag_limit,
         allow_fallback=rag_fallback,
     )
+
+    if mode == "document" and documents and not context:
+        return (
+            "I could not find relevant material for that question in the selected documents. "
+            "Try rephrasing it or ask for one of the topics covered in the document.",
+            [],
+        )
 
     prompt = _build_chat_prompt(
         messages=messages,

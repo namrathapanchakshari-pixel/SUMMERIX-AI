@@ -2,6 +2,7 @@
 
 import os
 import math
+import re
 
 from google.genai import types
 
@@ -135,4 +136,72 @@ def retrieve_relevant_chunks(
 
     ranked.sort(key=lambda item: item[0], reverse=True)
     return [chunk for _score, chunk in ranked[:result_limit]]
+
+
+def _keyword_overlap(question, text):
+    question_terms = {
+        term for term in re.findall(r"[a-zA-Z0-9]{3,}", question.lower())
+        if len(term) >= 3
+    }
+    text_terms = set(re.findall(r"[a-zA-Z0-9]{3,}", text.lower()))
+    if not question_terms:
+        return 0.0
+    return len(question_terms & text_terms) / len(question_terms)
+
+
+def retrieve_hybrid_chunks(question, documents, limit=4, minimum_similarity=0.20):
+    """Combine semantic cosine ranking with exact/keyword overlap."""
+    semantic_chunks = retrieve_relevant_chunks(
+        question,
+        documents,
+        limit=max(limit * 3, 12),
+        minimum_similarity=None,
+    )
+    merged = {}
+
+    for rank, chunk in enumerate(semantic_chunks):
+        identity = id(chunk)
+        semantic_score = 1.0 - (rank / max(len(semantic_chunks), 1))
+        merged[identity] = {
+            "chunk": chunk,
+            "semantic": semantic_score,
+            "keyword": _keyword_overlap(question, str(chunk.get("text", ""))),
+        }
+
+    for document in documents or []:
+        for chunk in (document.get("chunks", []) or []):
+            identity = id(chunk)
+            keyword_score = _keyword_overlap(question, str(chunk.get("text", "")))
+            if keyword_score <= 0:
+                continue
+            entry = merged.setdefault(
+                identity,
+                {"chunk": chunk, "semantic": 0.0, "keyword": 0.0},
+            )
+            entry["keyword"] = keyword_score
+
+    ranked = []
+    for entry in merged.values():
+        score = (0.45 * entry["semantic"]) + (0.55 * entry["keyword"])
+        if entry["semantic"] > 0:
+            score += 0.05
+        ranked.append((score, entry["chunk"]))
+
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    selected = []
+    for score, chunk in ranked[:max(limit * 3, 12)]:
+        # Re-run cosine to expose a reliable relevance floor to callers.
+        question_vector = embed_question(question)
+        chunk_vector = chunk.get("embedding")
+        cosine = (
+            cosine_similarity(question_vector, chunk_vector)
+            if chunk_vector and len(question_vector) == len(chunk_vector)
+            else -1.0
+        )
+        if cosine >= minimum_similarity or score >= 0.55:
+            enriched = dict(chunk)
+            enriched["_retrieval_score"] = round(max(cosine, score), 4)
+            selected.append(enriched)
+
+    return selected[:max(1, int(limit))]
 

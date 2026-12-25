@@ -57,6 +57,23 @@ class RagEngineTests(unittest.TestCase):
 
         self.assertEqual([chunk["text"] for chunk in chunks], ["valid"])
 
+    def test_hybrid_retrieval_includes_keyword_match(self):
+        documents = [{
+            "chunks": [
+                {"text": "Photosynthesis converts light energy", "embedding": [1, 0, 0]},
+                {"text": "Mitochondria produce ATP", "embedding": [0, 1, 0]},
+            ]
+        }]
+        with patch.object(rag_engine, "embed_question", return_value=[1, 0, 0]):
+            chunks = rag_engine.retrieve_hybrid_chunks(
+                "mitochondria ATP",
+                documents,
+                limit=2,
+            )
+
+        self.assertTrue(chunks)
+        self.assertIn("Mitochondria", chunks[0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

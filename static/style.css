@@ -2944,6 +2944,28 @@ select:focus {
     font-size: 10px;
 }
 
+.rag-answer-modes {
+    display: flex;
+    gap: 7px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.rag-answer-modes button {
+    border: 1px solid rgba(141, 145, 255, 0.22);
+    border-radius: 999px;
+    padding: 5px 9px;
+    color: #9ba8c2;
+    background: transparent;
+    font-size: 10px;
+}
+
+.rag-answer-modes button.active {
+    border-color: rgba(141, 145, 255, 0.55);
+    color: #eef1ff;
+    background: rgba(105, 108, 255, 0.18);
+}
+
 .chat-main {
     display: grid !important;
     grid-template-rows: auto minmax(0, 1fr) auto;

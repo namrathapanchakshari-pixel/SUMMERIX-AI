@@ -481,6 +481,12 @@
                 <small id="ragChatDocumentStatus">Add a document to begin</small>
             </div>
 
+            <div class="rag-answer-modes" aria-label="Answer style">
+                <button type="button" class="active" data-answer-mode="explain">Explain</button>
+                <button type="button" data-answer-mode="summary">Summary</button>
+                <button type="button" data-answer-mode="exam">Exam prep</button>
+            </div>
+
             <div class="messages" id="messages"></div>
 
             <div class="chat-composer">
@@ -707,11 +713,23 @@ let conversation = [];
 let conversationId = null;
 let mode = "document";
 let documents = [];
+let answerMode = "explain";
 
 const preferences = () => ({
     language: "English",
-    detail: "balanced",
-    rag_citations: "true"
+    detail: answerMode === "summary" ? "concise" : "balanced",
+    rag_citations: "true",
+    answer_mode: answerMode
+});
+
+document.querySelectorAll("[data-answer-mode]").forEach(button => {
+    button.addEventListener("click", () => {
+        answerMode = button.dataset.answerMode;
+        document.querySelectorAll("[data-answer-mode]").forEach(item => {
+            item.classList.toggle("active", item === button);
+        });
+        $("chatInput").focus();
+    });
 });
 
 // Display a chat message
@@ -970,6 +988,9 @@ if (chatFiles) {
         });
 
         try {
+            if ($("ragChatDocumentStatus")) {
+                $("ragChatDocumentStatus").textContent = "Extracting and embedding documents…";
+            }
             const data = await api("/api/chat/documents", {
                 method: "POST",
                 body: form
@@ -981,6 +1002,9 @@ if (chatFiles) {
 
             await loadDocuments();
             setMode("document");
+            if ($("ragChatDocumentStatus")) {
+                $("ragChatDocumentStatus").textContent = `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} ready`;
+            }
             bubble(
                 "assistant",
                 `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} added. Document mode is ready; ask a question about the selected file${selectedFiles.length === 1 ? "" : "s"}.`
