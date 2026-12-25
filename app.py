@@ -2028,6 +2028,7 @@ def admin_users():
     return render_template(
         "admin_users.html",
         users=users,
+        total=total_users,
         page=page,
         total_pages=total_pages,
         search_query=search_query,
@@ -2036,19 +2037,107 @@ def admin_users():
 def admin_documents():
     if "admin_id" not in session:
         return redirect(url_for("admin_login"))
+    page = max(1, request.args.get("page", 1, type=int))
+    search_query = request.args.get("q", "").strip()
+    page_size = 20
+    where_sql = ""
+    query_params = []
+    if search_query:
+        where_sql = """
+            WHERE documents.filename LIKE ?
+               OR users.username LIKE ?
+               OR users.email LIKE ?
+        """
+        query_params = [
+            f"%{search_query}%",
+            f"%{search_query}%",
+            f"%{search_query}%",
+        ]
     with get_database() as connection:
+        total = connection.execute(
+            f"""
+            SELECT COUNT(*)
+            FROM documents
+            LEFT JOIN users ON users.id = documents.user_id
+            {where_sql}
+            """,
+            query_params,
+        ).fetchone()[0]
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, total_pages)
+        offset = (page - 1) * page_size
         documents = connection.execute(
-            """
+            f"""
             SELECT documents.id, documents.filename,
                    documents.uploaded_at, users.username, users.email
             FROM documents
             LEFT JOIN users ON users.id = documents.user_id
+            {where_sql}
             ORDER BY documents.id DESC
-            """
+            LIMIT ? OFFSET ?
+            """,
+            [*query_params, page_size, offset],
         ).fetchall()
     return render_template(
         "admin_documents.html",
         documents=documents,
+        total=total,
+        page=page,
+        total_pages=total_pages,
+        search_query=search_query,
+    )
+
+
+@app.route("/admin/rag")
+def admin_rag():
+    if "admin_id" not in session:
+        return redirect(url_for("admin_login"))
+    with get_database() as connection:
+        document_count = connection.execute(
+            "SELECT COUNT(*) FROM documents"
+        ).fetchone()[0]
+        chunk_row = connection.execute(
+            """
+            SELECT COUNT(*) AS chunks,
+                   SUM(CASE WHEN embedding_json IS NOT NULL THEN 1 ELSE 0 END) AS embedded
+            FROM document_chunks
+            """
+        ).fetchone()
+        model_rows = connection.execute(
+            """
+            SELECT COALESCE(embedding_model, 'Not indexed') AS model,
+                   COUNT(*) AS chunks
+            FROM document_chunks
+            GROUP BY COALESCE(embedding_model, 'Not indexed')
+            ORDER BY chunks DESC
+            """
+        ).fetchall()
+        recent_documents = connection.execute(
+            """
+            SELECT documents.id, documents.filename,
+                   documents.uploaded_at, users.username,
+                   COUNT(document_chunks.id) AS chunks,
+                   SUM(CASE WHEN document_chunks.embedding_json IS NOT NULL THEN 1 ELSE 0 END) AS embedded
+            FROM documents
+            LEFT JOIN users ON users.id = documents.user_id
+            LEFT JOIN document_chunks ON document_chunks.document_id = documents.id
+            GROUP BY documents.id, documents.filename, documents.uploaded_at, users.username
+            ORDER BY documents.id DESC
+            LIMIT 20
+            """
+        ).fetchall()
+    chunks = int(chunk_row["chunks"] or 0)
+    embedded = int(chunk_row["embedded"] or 0)
+    return render_template(
+        "admin_rag.html",
+        admin_username=session.get("admin_username", "Admin"),
+        document_count=document_count,
+        chunk_count=chunks,
+        embedded_chunk_count=embedded,
+        pending_chunk_count=max(chunks - embedded, 0),
+        coverage=round((embedded / chunks * 100) if chunks else 0, 1),
+        model_rows=model_rows,
+        recent_documents=recent_documents,
     )
 # =========================================================
 # SAVED RESULTS

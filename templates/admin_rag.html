@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUMMARIX AI | RAG System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+</head>
+<body class="admin-body">
+<div class="admin-layout">
+    <aside class="admin-sidebar">
+        <a href="{{ url_for('admin_dashboard') }}" class="admin-brand">
+            <span class="brand-icon">S</span>
+            <span><strong>SUMMARIX AI</strong><small>ADMIN PANEL</small></span>
+        </a>
+        <div class="sidebar-section-title">MAIN MENU</div>
+        <nav class="admin-nav">
+            <a href="{{ url_for('admin_dashboard') }}"><span>▦</span> Overview</a>
+            <a href="{{ url_for('admin_users') }}"><span>♙</span> Users</a>
+            <a href="{{ url_for('admin_documents') }}"><span>▤</span> Documents</a>
+            <a href="{{ url_for('admin_rag') }}" class="active"><span>◇</span> RAG system</a>
+        </nav>
+        <div class="sidebar-bottom">
+            <div class="admin-profile-mini">
+                <div class="profile-avatar">A</div>
+                <div><strong>{{ admin_username }}</strong><small>Administrator</small></div>
+            </div>
+            <a href="{{ url_for('admin_logout') }}" class="logout-link">↪ Sign out</a>
+        </div>
+    </aside>
+
+    <main class="admin-main">
+        <header class="admin-topbar">
+            <div>
+                <span class="eyebrow">RAG ADMINISTRATION</span>
+                <h1>RAG system health</h1>
+                <p>Monitor document indexing and embedding coverage.</p>
+            </div>
+            <button type="button" class="admin-btn admin-btn-secondary" data-admin-theme>◐ Theme</button>
+        </header>
+
+        <section class="stats-grid">
+            <article class="stat-card">
+                <div class="stat-icon blue">▤</div><span>Documents</span><h2>{{ document_count }}</h2><small>Indexed source files</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-icon purple">◇</div><span>Total chunks</span><h2>{{ chunk_count }}</h2><small>Document passages</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-icon green">✦</div><span>Embedded</span><h2>{{ embedded_chunk_count }}</h2><small>{{ coverage }}% coverage</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-icon orange">⌁</div><span>Pending</span><h2>{{ pending_chunk_count }}</h2><small>Chunks needing embeddings</small>
+            </article>
+        </section>
+
+        <section class="admin-panel">
+            <div class="panel-heading">
+                <div><h2>Embedding models</h2><p>Models represented in the current RAG index.</p></div>
+            </div>
+            <div class="table-wrapper">
+                <table class="admin-table">
+                    <thead><tr><th>Model</th><th>Chunks</th></tr></thead>
+                    <tbody>
+                    {% for row in model_rows %}
+                        <tr><td>{{ row.model }}</td><td>{{ row.chunks }}</td></tr>
+                    {% else %}
+                        <tr><td colspan="2" class="empty-state">No embedding records available.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="admin-panel">
+            <div class="panel-heading">
+                <div><h2>Recent documents</h2><p>Embedding coverage by document.</p></div>
+                <a href="{{ url_for('admin_documents') }}" class="text-link">View all →</a>
+            </div>
+            <div class="table-wrapper">
+                <table class="admin-table">
+                    <thead><tr><th>Document</th><th>User</th><th>Chunks</th><th>Embedded</th><th>Uploaded</th></tr></thead>
+                    <tbody>
+                    {% for document in recent_documents %}
+                        <tr>
+                            <td>{{ document.filename }}</td>
+                            <td>{{ document.username or '-' }}</td>
+                            <td>{{ document.chunks or 0 }}</td>
+                            <td>{{ document.embedded or 0 }}</td>
+                            <td>{{ document.uploaded_at }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="5" class="empty-state">No documents available.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+<script src="{{ url_for('static', filename='admin.js') }}"></script>
+</body>
+</html>
