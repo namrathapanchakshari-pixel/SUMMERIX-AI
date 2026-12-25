@@ -463,13 +463,6 @@
     <div class="copilot-layout">
 
         <aside class="chat-sidebar">
-
-            <button class="new-chat" id="newChat" type="button">＋ New chat</button>
-
-            <div class="sidebar-title">RECENT CHATS <button id="clearHistory" type="button">Clear</button></div>
-
-            <div class="history" id="history"></div>
-
             <div class="sidebar-title">DOCUMENTS</div>
 
             <label class="add-files" for="chatFiles" id="chatAddDocuments">
@@ -480,46 +473,19 @@
 
             <div class="doc-list" id="docList"></div>
 
-            <button class="privacy" id="privacyClear" type="button">⌫ Clear private data</button>
-
         </aside>
 
         <section class="chat-main">
-
-            <div class="mode-bar">
-
-                <button data-mode="general" class="mode active" type="button">General</button>
-
-                <button data-mode="document" class="mode" type="button">Document</button>
-
-                <button data-mode="query" class="mode" type="button">Query Engine</button>
-
-                <button data-mode="study" class="mode" type="button">Study</button>
-
-                <button id="settingsButton" class="settings" type="button" aria-label="Copilot settings">⚙</button>
-
+            <div class="rag-chat-heading">
+                <span>Document RAG</span>
+                <small id="ragChatDocumentStatus">Add a document to begin</small>
             </div>
-
-            <div class="settings-panel hidden" id="settingsPanel">
-
-                <label>Language <select id="language"><option>English</option><option>Hindi</option><option>Kannada</option><option>Tamil</option><option>Telugu</option></select></label>
-
-                <label>Response depth <select id="detail"><option value="concise">Concise</option><option value="balanced" selected>Balanced</option><option value="detailed">Detailed</option></select></label>
-
-            </div>
-
-            <div class="suggestions" id="suggestions"><button type="button">Explain a topic simply</button><button type="button">Answer a question</button></div>
 
             <div class="messages" id="messages"></div>
 
-            <div class="study-actions hidden" id="studyActions"><button data-action="quiz" type="button">Create Quiz</button><button data-action="flashcards" type="button">Flashcards</button><button data-action="revision" type="button">Revision Plan</button><button data-action="explain" type="button">Explain Simply</button></div>
-
             <div class="chat-composer">
-
-                <textarea id="chatInput" placeholder="Ask a question or enter a topic..."></textarea>
-
-                <div class="chat-actions"><button id="videoButton" type="button">&#9654; YouTube</button><button class="send" id="sendButton" type="button">Send &#8593;</button></div>
-
+                <textarea id="chatInput" placeholder="Ask a question about your documents…"></textarea>
+                <div class="chat-actions"><button class="send" id="sendButton" type="button">Ask &#8593;</button></div>
             </div>
 
         </section>
@@ -558,8 +524,6 @@ const api = async (url, options = {}) => {
 };
 
 const tool = $("tool");
-const modes = document.querySelectorAll(".mode");
-
 function toolOptions() {
     if (!tool) return;
 
@@ -741,12 +705,13 @@ if ($("askDocument")) {
 // Copilot conversation
 let conversation = [];
 let conversationId = null;
-let mode = "general";
+let mode = "document";
 let documents = [];
 
 const preferences = () => ({
-    language: $("language").value,
-    detail: $("detail").value
+    language: "English",
+    detail: "balanced",
+    rag_citations: "true"
 });
 
 // Display a chat message
@@ -796,33 +761,10 @@ function render() {
     }
 }
 
-// Change Copilot mode
-function setMode(next) {
-    mode = next;
-
-    modes.forEach(button => {
-        button.classList.toggle("active", button.dataset.mode === mode);
-    });
-
-    $("studyActions").classList.toggle("hidden", mode !== "study");
-    $("suggestions").classList.toggle("hidden", conversation.length > 0);
-
-    if (mode === "document") {
-        $("chatInput").placeholder = "Ask about your selected documents…";
-    } else if (mode === "query") {
-        $("chatInput").placeholder = "Search and query your selected documents…";
-    } else if (mode === "study") {
-        $("chatInput").placeholder = "Enter a topic or choose a study action…";
-    } else {
-        $("chatInput").placeholder = "Ask anything…";
-    }
-
-    render();
+function setMode(_next) {
+    mode = "document";
+    $("chatInput").placeholder = "Ask about your selected documents…";
 }
-
-modes.forEach(button => {
-    button.onclick = () => setMode(button.dataset.mode);
-});
 
 // Add a message to the conversation
 function addMessage(role, content, sources = []) {
@@ -830,7 +772,6 @@ function addMessage(role, content, sources = []) {
     conversation = conversation.slice(-20);
 
     bubble(role, content, sources);
-    $("suggestions").classList.add("hidden");
 }
 
 // Load chat history
@@ -838,6 +779,7 @@ async function loadHistory() {
     try {
         const data = await api("/api/conversations");
         const list = $("history");
+        if (!list) return;
 
         list.innerHTML = "";
 
@@ -880,7 +822,6 @@ async function send() {
             "No document is selected for RAG. Use ＋ Add documents in the left panel, then ask your question."
         );
         $("chatInput").value = "";
-        $("suggestions").classList.add("hidden");
         return;
     }
 
@@ -918,7 +859,7 @@ async function send() {
             statusElement.textContent = status;
             $("messages").lastElementChild?.append(statusElement);
         }
-        loadHistory();
+        // Chat history is intentionally omitted from the focused RAG Copilot.
 
     } catch (e) {
         pending.textContent = e.message;
@@ -936,56 +877,6 @@ $("chatInput").onkeydown = e => {
     }
 };
 
-// Suggested prompts
-document.querySelectorAll(".suggestions button").forEach(button => {
-    button.onclick = () => {
-        $("chatInput").value = button.textContent;
-        send();
-    };
-});
-
-// Study actions
-document.querySelectorAll(".study-actions button").forEach(button => {
-    button.onclick = async () => {
-        const topic =
-            $("chatInput").value.trim() || "the selected document";
-
-        addMessage(
-            "user",
-            `${button.textContent}: ${topic}`
-        );
-
-        const pending = bubble(
-            "assistant",
-            "Creating your study material…"
-        );
-
-        try {
-            const data = await api("/api/study", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    action: button.dataset.action,
-                    topic,
-                    preferences: preferences()
-                })
-            });
-
-            pending.remove();
-
-            addMessage(
-                "assistant",
-                data.answer,
-                data.sources || []
-            );
-        } catch (e) {
-            pending.textContent = e.message;
-        }
-    };
-});
-
 // Load uploaded Copilot documents
 async function loadDocuments() {
     try {
@@ -995,6 +886,12 @@ async function loadDocuments() {
 
         const list = $("docList");
         list.innerHTML = "";
+        const status = $("ragChatDocumentStatus");
+        if (status) {
+            status.textContent = documents.length
+                ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected`
+                : "Add a document to begin";
+        }
 
         documents.forEach(d => {
             const row = document.createElement("div");
@@ -1096,156 +993,6 @@ if (chatFiles) {
         }
     });
 }
-
-// YouTube video recommendations
-$("videoButton").onclick = async () => {
-    const previousQuestion = [...conversation].reverse().find(message => message.role === "user");
-    const query = $("chatInput").value.trim() || (previousQuestion && previousQuestion.content.trim());
-
-    if (!query) {
-        bubble("assistant", "Type a topic or question, then click YouTube to get video recommendations.");
-        $("chatInput").focus();
-        return;
-    }
-
-    bubble("user", `Find YouTube videos about ${query}`);
-    const pending = bubble("assistant", "Searching YouTube...");
-
-    try {
-        const data = await api("/api/chat/videos", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ query })
-        });
-
-        pending.remove();
-        if (data.notice) bubble("assistant", data.notice);
-
-        for (const video of data.videos || []) {
-            const card = document.createElement("a");
-            card.className = "video-card";
-            card.href = video.url;
-            card.target = "_blank";
-            card.rel = "noopener noreferrer";
-
-            if (video.thumbnail) {
-                const image = document.createElement("img");
-                image.src = video.thumbnail;
-                image.alt = "";
-                image.loading = "lazy";
-                card.append(image);
-            }
-
-            const label = document.createElement("span");
-            label.textContent = video.search_only
-                ? "Open YouTube search results"
-                : `${video.title} — ${video.channel}`;
-            card.append(label);
-            $("messages").append(card);
-        }
-        $("messages").scrollTop = $("messages").scrollHeight;
-    } catch (error) {
-        pending.textContent = error.message;
-    }
-};
-
-// Start a new chat
-$("newChat").onclick = () => {
-    conversation = [];
-    conversationId = null;
-    setMode("general");
-};
-
-// Clear saved chat history
-$("clearHistory").onclick = async () => {
-    if (!confirm("Delete all saved chat history?")) return;
-
-    try {
-        await api("/api/conversations", {
-            method: "DELETE"
-        });
-
-        conversation = [];
-        conversationId = null;
-
-        render();
-        await loadHistory();
-
-    } catch (e) {
-        alert(e.message);
-    }
-};
-
-// Clear private Copilot data
-$("privacyClear").onclick = async () => {
-    conversation = [];
-    conversationId = null;
-
-    render();
-
-    try {
-        await api("/api/chat/documents", {
-            method: "DELETE"
-        });
-
-        await loadDocuments();
-
-    } catch (e) {
-        alert(e.message);
-    }
-};
-
-// Copilot settings
-$("settingsButton").onclick = () => {
-    $("settingsPanel").classList.toggle("hidden");
-};
-
-// Export conversation
-$("exportButton").onclick = async () => {
-    const format = prompt(
-        "Export format: txt, docx, or pdf",
-        "txt"
-    );
-
-    if (
-        !format ||
-        !["txt", "docx", "pdf"].includes(format.toLowerCase())
-    ) {
-        return;
-    }
-
-    try {
-        const response = await fetch("/api/chat/export", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                messages: conversation,
-                format: format.toLowerCase()
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error("Export failed. Please try again.");
-        }
-
-        const a = document.createElement("a");
-        const objectUrl = URL.createObjectURL(await response.blob());
-
-        a.href = objectUrl;
-        a.download = `summarix-chat.${format.toLowerCase()}`;
-
-        document.body.append(a);
-        a.click();
-        a.remove();
-
-        URL.revokeObjectURL(objectUrl);
-
-    } catch (e) {
-        alert(e.message);
-    }
-};
 
 // Open and close Copilot
 function openCopilot() {

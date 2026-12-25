@@ -2923,6 +2923,44 @@ select:focus {
 .settings-panel:not(.hidden) { display: grid; }
 .study-actions:not(.hidden) { display: flex; }
 
+.rag-chat-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(12, 25, 43, 0.72);
+}
+
+.rag-chat-heading span {
+    color: #eef1ff;
+    font-size: 13px;
+    font-weight: 750;
+}
+
+.rag-chat-heading small {
+    color: #91a2bd;
+    font-size: 10px;
+}
+
+.chat-main {
+    display: grid !important;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.copilot-layout {
+    background: #091426;
+}
+
+.chat-sidebar {
+    background: #0b192b;
+}
+
+.add-files {
+    min-height: 54px;
+}
+
 .copilot-header { flex: 0 0 auto; }
 .chat-main { min-height: 0; min-width: 0; }
 .messages { min-height: 0; padding: 16px clamp(14px, 3vw, 28px) 20px; }
