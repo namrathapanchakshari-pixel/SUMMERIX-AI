@@ -167,7 +167,12 @@ def _build_config(token_limit, model_name=None):
     Build generation config. Thinking is minimised because it makes
     answers noticeably slower and is not needed for summarising.
     """
-    kwargs = {"max_output_tokens": token_limit}
+    kwargs = {
+        "max_output_tokens": token_limit,
+        "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+            disable=True
+        ),
+    }
     name = (model_name or MODEL_NAME).lower()
 
     try:
