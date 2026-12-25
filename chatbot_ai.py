@@ -38,6 +38,7 @@ from ai_summarizer import (
     normalize_markdown_bullets,
     TIMEOUT_SECONDS,
 )
+from rag_engine import retrieve_relevant_chunks
 
 
 # ============================================================
@@ -100,6 +101,21 @@ def relevant_context(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
     if not question:
         return []
 
+    try:
+        semantic_chunks = retrieve_relevant_chunks(
+            question,
+            documents,
+            limit=limit,
+        )
+        if semantic_chunks:
+            return semantic_chunks
+    except Exception as error:
+        print(
+            f"[SUMMARIX AI] Semantic retrieval unavailable: {error}",
+            flush=True,
+        )
+
+    # Fall back to keyword overlap when embeddings are unavailable or retrieval fails.
     keywords = _terms(question)
 
     if not keywords:

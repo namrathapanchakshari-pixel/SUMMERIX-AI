@@ -51,6 +51,7 @@ from ai_summarizer import (
 
 from chatbot_ai import chat_reply, search_videos, study_reply
 from document_processor import extract_document, extract_text
+from rag_engine import EMBEDDING_MODEL, embed_document_chunks
 
 # =========================================================
 # CONFIGURATION
@@ -158,6 +159,21 @@ def initialize_database():
                 filename TEXT NOT NULL,
                 uploaded_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS document_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                location TEXT NOT NULL,
+                content TEXT NOT NULL,
+                embedding_json TEXT,
+                embedding_model TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(document_id, chunk_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_document_chunks_user_document
+                ON document_chunks(user_id, document_id);
             CREATE TABLE IF NOT EXISTS activity_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER,
@@ -291,11 +307,77 @@ def current_document():
     return document_name, text
 def selected_chat_documents():
     document_ids = session.get("chat_document_ids", [])
-    return [
-        DOCUMENTS[document_id]
-        for document_id in document_ids
-        if document_id in DOCUMENTS
-    ]
+    selected = []
+    for document_id in document_ids:
+        cached = DOCUMENTS.get(str(document_id))
+        if cached:
+            selected.append(cached)
+            continue
+        try:
+            database_id = int(document_id)
+        except (TypeError, ValueError):
+            continue
+        with get_database() as connection:
+            document = connection.execute(
+                "SELECT id, filename FROM documents WHERE id = ? AND user_id = ?",
+                (database_id, session.get("user_id")),
+            ).fetchone()
+            if not document:
+                continue
+            rows = connection.execute(
+                """
+                SELECT source, location, content, embedding_json
+                FROM document_chunks
+                WHERE document_id = ? AND user_id = ?
+                ORDER BY chunk_index
+                """,
+                (database_id, session.get("user_id")),
+            ).fetchall()
+        chunks = []
+        for row in rows:
+            chunk = {
+                "source": row["source"],
+                "location": row["location"],
+                "text": row["content"],
+            }
+            if row["embedding_json"]:
+                try:
+                    chunk["embedding"] = json.loads(row["embedding_json"])
+                except (TypeError, json.JSONDecodeError):
+                    pass
+            chunks.append(chunk)
+        item = {
+            "id": str(document["id"]),
+            "name": document["filename"],
+            "chunks": chunks,
+        }
+        DOCUMENTS[str(document["id"])] = item
+        selected.append(item)
+    return selected
+
+
+def save_document_chunks(connection, document_id, user_id, chunks, created_at):
+    for index, chunk in enumerate(chunks or []):
+        vector = chunk.get("embedding")
+        connection.execute(
+            """
+            INSERT OR REPLACE INTO document_chunks
+                (document_id, user_id, chunk_index, source, location,
+                 content, embedding_json, embedding_model, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                document_id,
+                user_id,
+                index,
+                str(chunk.get("source", "Document")),
+                str(chunk.get("location", "Unknown location")),
+                str(chunk.get("text", "")),
+                json.dumps(vector) if vector else None,
+                EMBEDDING_MODEL if vector else None,
+                created_at,
+            ),
+        )
 def log_activity(user_id, action, details=""):
     with get_database() as connection:
         connection.execute(
@@ -426,14 +508,34 @@ def workspace():
                     UPLOAD_FOLDER, f"{uuid.uuid4().hex}_{filename}"
                 )
                 uploaded_file.save(file_path)
+                extracted_document = extract_document(file_path)
+                try:
+                    indexed_chunks = embed_document_chunks(
+                        extracted_document["name"],
+                        extracted_document["chunks"],
+                    )
+                except Exception as embedding_error:
+                    app.logger.warning(
+                        "Could not embed uploaded document %s: %s",
+                        filename,
+                        embedding_error,
+                    )
+                    indexed_chunks = extracted_document["chunks"]
                 now = datetime.now().isoformat(timespec="seconds")
                 with get_database() as connection:
-                    connection.execute(
+                    document_cursor = connection.execute(
                         """
                         INSERT INTO documents (user_id, filename, uploaded_at)
                         VALUES (?, ?, ?)
                         """,
                         (session["user_id"], filename, now),
+                    )
+                    save_document_chunks(
+                        connection,
+                        document_cursor.lastrowid,
+                        session["user_id"],
+                        indexed_chunks,
+                        now,
                     )
                     connection.execute(
                         """
@@ -450,6 +552,7 @@ def workspace():
                     )
                 session["document_path"] = file_path
                 session["document_name"] = filename
+                session["document_db_id"] = document_cursor.lastrowid
             document_name, document_text = current_document()
             result_data = process_document_tool(
                 text=document_text,
@@ -593,21 +696,34 @@ def chat_documents():
                 uploaded_file.save(file_path)
                 uploaded_paths.append(file_path)
                 extracted_document = extract_document(file_path)
-                document_id = uuid.uuid4().hex
-                DOCUMENTS[document_id] = {
-                    "id": document_id,
-                    "path": file_path,
-                    **extracted_document,
-                }
-                document_ids.append(document_id)
+                try:
+                    indexed_chunks = embed_document_chunks(
+                        extracted_document["name"],
+                        extracted_document["chunks"],
+                    )
+                except Exception as embedding_error:
+                    app.logger.warning(
+                        "Could not embed uploaded document %s: %s",
+                        filename,
+                        embedding_error,
+                    )
+                    indexed_chunks = extracted_document["chunks"]
                 now = datetime.now().isoformat(timespec="seconds")
                 with get_database() as connection:
-                    connection.execute(
+                    document_cursor = connection.execute(
                         """
                         INSERT INTO documents (user_id, filename, uploaded_at)
                         VALUES (?, ?, ?)
                         """,
                         (session["user_id"], filename, now),
+                    )
+                    document_id = str(document_cursor.lastrowid)
+                    save_document_chunks(
+                        connection,
+                        int(document_id),
+                        session["user_id"],
+                        indexed_chunks,
+                        now,
                     )
                     connection.execute(
                         """
@@ -622,6 +738,14 @@ def chat_documents():
                             now,
                         ),
                     )
+                DOCUMENTS[document_id] = {
+                    "id": document_id,
+                    "path": file_path,
+                    "name": extracted_document["name"],
+                    "text": extracted_document["text"],
+                    "chunks": indexed_chunks,
+                }
+                document_ids.append(document_id)
             session["chat_document_ids"] = document_ids[-5:]
             return jsonify(
                 success=True,
