@@ -1646,6 +1646,14 @@ select:focus {
 
 }
 
+.add-files small {
+    display: block;
+    margin-top: 3px;
+    color: #8fa1bf;
+    font-size: 9px;
+    font-weight: 500;
+}
+
 
 
 .add-files:hover {
@@ -2905,17 +2913,15 @@ select:focus {
 }
 
 .copilot-layout {
-    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-columns: 220px minmax(0, 1fr) !important;
     grid-template-rows: minmax(0, 1fr) !important;
     min-height: 0;
 }
 
-.chat-sidebar,
-.mode-bar,
-.settings-panel,
-.study-actions {
-    display: none !important;
-}
+.chat-sidebar { display: block !important; }
+.mode-bar { display: flex !important; }
+.settings-panel:not(.hidden) { display: grid; }
+.study-actions:not(.hidden) { display: flex; }
 
 .copilot-header { flex: 0 0 auto; }
 .chat-main { min-height: 0; min-width: 0; }

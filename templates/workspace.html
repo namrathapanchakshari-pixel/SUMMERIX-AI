@@ -472,7 +472,11 @@
 
             <div class="sidebar-title">DOCUMENTS</div>
 
-            <label class="add-files" for="chatFiles">＋ Add documents<input class="chat-file-input" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json" multiple></label>
+            <label class="add-files" for="chatFiles" id="chatAddDocuments">
+                <span aria-hidden="true">＋</span> Add documents
+                <small>PDF, DOCX, PPTX, spreadsheets, text</small>
+                <input class="chat-file-input" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json" multiple>
+            </label>
 
             <div class="doc-list" id="docList"></div>
 
@@ -998,6 +1002,7 @@ async function loadDocuments() {
             const remove = document.createElement("button");
 
             name.textContent = "▣ " + d.name;
+            name.title = d.name;
             remove.textContent = "×";
             remove.type = "button";
 
@@ -1068,13 +1073,21 @@ if (chatFiles) {
         });
 
         try {
-            await api("/api/chat/documents", {
+            const data = await api("/api/chat/documents", {
                 method: "POST",
                 body: form
             });
 
+            if (!data.success) {
+                throw new Error(data.error || "Document upload failed.");
+            }
+
             await loadDocuments();
             setMode("document");
+            bubble(
+                "assistant",
+                `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} added. Document mode is ready; ask a question about the selected file${selectedFiles.length === 1 ? "" : "s"}.`
+            );
 
         } catch (err) {
             alert(err.message);
