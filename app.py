@@ -51,7 +51,11 @@ from ai_summarizer import (
 
 from chatbot_ai import chat_reply, search_videos, study_reply
 from document_processor import extract_document, extract_text
-from rag_engine import EMBEDDING_MODEL, embed_document_chunks
+from rag_engine import (
+    EMBEDDING_MODEL,
+    embed_document_chunks,
+    retrieve_relevant_chunks,
+)
 
 # =========================================================
 # CONFIGURATION
@@ -644,7 +648,59 @@ def document_question():
         if not question:
             raise ValueError("Enter a question first.")
         _, document_text = current_document()
-        answer = answer_document_question(document_text, question)
+        rag_context = document_text
+        document_db_id = session.get("document_db_id")
+        if document_db_id:
+            with get_database() as connection:
+                rows = connection.execute(
+                    """
+                    SELECT source, location, content, embedding_json
+                    FROM document_chunks
+                    WHERE document_id = ? AND user_id = ?
+                    ORDER BY chunk_index
+                    """,
+                    (document_db_id, session.get("user_id")),
+                ).fetchall()
+
+            chunks = []
+            for row in rows:
+                if not row["embedding_json"]:
+                    continue
+                try:
+                    embedding = json.loads(row["embedding_json"])
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                chunks.append({
+                    "source": row["source"],
+                    "location": row["location"],
+                    "text": row["content"],
+                    "embedding": embedding,
+                })
+
+            if chunks:
+                try:
+                    relevant_chunks = retrieve_relevant_chunks(
+                        question,
+                        [{"chunks": chunks}],
+                        limit=8,
+                    )
+                except Exception as embedding_error:
+                    app.logger.warning(
+                        "Semantic document question retrieval failed: %s",
+                        embedding_error,
+                    )
+                    relevant_chunks = []
+
+                if relevant_chunks:
+                    rag_context = "\n\n".join(
+                        "SOURCE: "
+                        f"{chunk.get('source', 'Document')} - "
+                        f"{chunk.get('location', 'Unknown location')}\n"
+                        f"{chunk.get('text', '')}"
+                        for chunk in relevant_chunks
+                    )
+
+        answer = answer_document_question(rag_context, question)
         return jsonify(success=True, answer=answer)
     except Exception as exception:
         return jsonify(success=False, error=str(exception)), 400
