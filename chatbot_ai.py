@@ -392,10 +392,15 @@ def chat_reply(
     if mode not in ("general", "document", "study"):
         mode = "general"
 
+    try:
+        rag_limit = max(1, min(int((preferences or {}).get("rag_top_k", DOCUMENT_CONTEXT_LIMIT)), 8))
+    except (TypeError, ValueError):
+        rag_limit = DOCUMENT_CONTEXT_LIMIT
+
     context, sources = _source_block(
         latest,
         documents or [],
-        limit=DOCUMENT_CONTEXT_LIMIT
+        limit=rag_limit
     )
 
     prompt = _build_chat_prompt(

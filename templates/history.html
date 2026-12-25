@@ -666,6 +666,21 @@
             font-weight: 600;
         }
 
+        .rag-action {
+            margin-left: 5px;
+            padding: 5px 8px;
+            border: 1px solid var(--line);
+            border-radius: 7px;
+            background: transparent;
+            color: #bac3da;
+            font-size: 10px;
+            cursor: pointer;
+        }
+
+        .rag-action.danger {
+            color: #ff9eac;
+        }
+
         .date-cell {
             min-width: 145px;
             color: #bac3da;
@@ -1064,6 +1079,15 @@
                     <strong class="summary-value" id="docxCount">0</strong>
                     <div class="summary-caption">DOCX files uploaded</div>
                 </article>
+
+                <article class="summary-card">
+                    <div class="summary-top">
+                        <span class="summary-label">RAG coverage</span>
+                        <span class="summary-icon">◇</span>
+                    </div>
+                    <strong class="summary-value">{{ rag_stats.coverage }}%</strong>
+                    <div class="summary-caption">{{ rag_stats.embedded_chunk_count }} of {{ rag_stats.chunk_count }} chunks embedded</div>
+                </article>
             </section>
 
             <section class="history-panel">
@@ -1114,6 +1138,7 @@
                                 <th>Document</th>
                                 <th>File type</th>
                                 <th>Upload date</th>
+                                <th>RAG</th>
                             </tr>
                         </thead>
 
@@ -1160,6 +1185,19 @@
                                 <td class="date-cell">
                                     {{ document.uploaded_at[:19].replace('T', ' ') if document.uploaded_at else '—' }}
                                 </td>
+                                {% if document.kind|default('document') == 'document' %}
+                                <td>
+                                    {% set chunks = document.chunk_count|default(0)|int %}
+                                    {% set embedded = document.embedded_chunk_count|default(0)|int %}
+                                    <span class="type-pill">{{ embedded }}/{{ chunks }} embedded</span>
+                                    {% if embedded < chunks %}
+                                    <button type="button" class="rag-action" data-rag-reindex="{{ document.id }}">Re-index</button>
+                                    {% endif %}
+                                    <button type="button" class="rag-action danger" data-rag-delete="{{ document.id }}">Delete</button>
+                                </td>
+                                {% else %}
+                                <td><span class="type-pill">N/A</span></td>
+                                {% endif %}
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -1284,6 +1322,44 @@
         sortFilter.value = "newest";
         updateHistory();
         searchInput.focus();
+    });
+
+    async function ragRequest(url, options = {}) {
+        const response = await fetch(url, { ...options, headers: { "Accept": "application/json" } });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || "RAG operation failed.");
+        }
+        return data;
+    }
+
+    document.querySelectorAll("[data-rag-reindex]").forEach(button => {
+        button.addEventListener("click", async () => {
+            button.disabled = true;
+            button.textContent = "Indexing...";
+            try {
+                await ragRequest(`/api/rag/documents/${button.dataset.ragReindex}/reindex`, { method: "POST" });
+                window.location.reload();
+            } catch (error) {
+                alert(error.message);
+                button.disabled = false;
+                button.textContent = "Re-index";
+            }
+        });
+    });
+
+    document.querySelectorAll("[data-rag-delete]").forEach(button => {
+        button.addEventListener("click", async () => {
+            if (!window.confirm("Delete this document and its RAG index?")) return;
+            button.disabled = true;
+            try {
+                await ragRequest(`/api/rag/documents/${button.dataset.ragDelete}`, { method: "DELETE" });
+                window.location.reload();
+            } catch (error) {
+                alert(error.message);
+                button.disabled = false;
+            }
+        });
     });
 
     updateHistory();

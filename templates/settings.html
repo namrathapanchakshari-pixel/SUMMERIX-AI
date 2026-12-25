@@ -158,6 +158,17 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
   <div class="form-actions"><span class="help" id="saveStatus" role="status">Changes save automatically to your account.</span><button class="button" type="button" id="resetPreferences">Reset appearance</button></div>
  </div></section>
 
+  <div class="section-heading"><h2>RAG retrieval</h2><p>Control semantic document retrieval across workspace and chat.</p></div>
+  <section class="panel">
+   <div class="panel-header"><h3>Document retrieval</h3><p>{{ rag_stats.embedded_chunk_count }} of {{ rag_stats.chunk_count }} chunks are embedded ({{ rag_stats.coverage }}% coverage).</p></div>
+   <div class="panel-body">
+    <div class="setting-row"><div class="setting-copy"><strong>Retrieved sections</strong><p>Choose how many closest document sections are sent to the model.</p></div><div class="setting-control"><select id="ragTopK"><option value="1">1 section</option><option value="2">2 sections</option><option value="3">3 sections</option><option value="4" selected>4 sections</option><option value="5">5 sections</option><option value="6">6 sections</option><option value="8">8 sections</option></select></div></div>
+    <div class="setting-row"><div class="setting-copy"><strong>Source citations</strong><p>Include retrieved document locations in answers when available.</p></div><label class="toggle"><input id="ragCitations" type="checkbox" checked><span></span></label></div>
+    <div class="setting-row"><div class="setting-copy"><strong>Keyword fallback</strong><p>Use keyword matching if embeddings or semantic retrieval are unavailable.</p></div><label class="toggle"><input id="ragFallback" type="checkbox" checked><span></span></label></div>
+    <div class="form-actions"><span class="help" id="ragSaveStatus" role="status">RAG settings are account-specific.</span><button class="button button-primary" type="button" id="saveRagSettings">Save RAG settings →</button></div>
+   </div>
+  </section>
+
  <div class="section-heading"><h2>Password and security</h2><p>Change your local password if your account uses password sign-in.</p></div>
  <section class="panel">
   <div class="panel-header"><h3>Change password</h3><p>Your current password is verified by the server.</p></div>
@@ -344,6 +355,9 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
             prefs.fontSize = fontFromServer(saved.font_size);
             prefs.density = saved.layout_density || defaults.density;
             prefs.reducedMotion = Boolean(saved.reduced_motion);
+            $("ragTopK").value = String(saved.rag_top_k || "4");
+            $("ragCitations").checked = String(saved.rag_citations) !== "false";
+            $("ragFallback").checked = String(saved.rag_fallback) !== "false";
             applyPreferences();
 
             $("saveStatus").textContent =
@@ -460,6 +474,34 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *:before,html[data-mot
             }
         });
     }
+
+    $("saveRagSettings").addEventListener("click", async () => {
+        const status = $("ragSaveStatus");
+        status.textContent = "Saving RAG settings...";
+        try {
+            const payload = {
+                ...serverPayload(),
+                rag_top_k: $("ragTopK").value,
+                rag_citations: $("ragCitations").checked ? "true" : "false",
+                rag_fallback: $("ragFallback").checked ? "true" : "false",
+            };
+            const response = await fetch("/api/user-settings", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || "Unable to save RAG settings.");
+            }
+            status.textContent = "RAG settings saved to your account.";
+        } catch (error) {
+            status.textContent = "Could not save RAG settings: " + error.message;
+        }
+    });
 
     loadPreferences();
 })();

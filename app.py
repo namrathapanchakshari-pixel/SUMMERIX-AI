@@ -126,6 +126,9 @@ DEFAULT_USER_SETTINGS = {
     "summary_length": "medium",
     "answer_style": "balanced",
     "output_format": "paragraph",
+    "rag_top_k": "4",
+    "rag_citations": "true",
+    "rag_fallback": "true",
 }
 def initialize_database():
     """Create application tables and migrate older database schemas."""
@@ -250,6 +253,16 @@ def ensure_user_settings_table():
         columns = {row['name'] for row in connection.execute('PRAGMA table_info(user_settings)')}
         if 'output_format' not in columns:
             connection.execute("ALTER TABLE user_settings ADD COLUMN output_format TEXT NOT NULL DEFAULT 'paragraph'")
+        rag_columns = {
+            "rag_top_k": "INTEGER NOT NULL DEFAULT 4",
+            "rag_citations": "INTEGER NOT NULL DEFAULT 1",
+            "rag_fallback": "INTEGER NOT NULL DEFAULT 1",
+        }
+        for column, definition in rag_columns.items():
+            if column not in columns:
+                connection.execute(
+                    f"ALTER TABLE user_settings ADD COLUMN {column} {definition}"
+                )
 
 
 def get_user_settings(user_id):
@@ -261,13 +274,49 @@ def get_user_settings(user_id):
         row = connection.execute("""
             SELECT theme, accent_color, font_size, layout_density,
                    reduced_motion, default_tool, summary_length,
-                   answer_style, output_format
+                   answer_style, output_format, rag_top_k,
+                   rag_citations, rag_fallback
             FROM user_settings WHERE user_id = ?
         """, (user_id,)).fetchone()
     settings = dict(DEFAULT_USER_SETTINGS)
     if row:
         settings.update(dict(row))
+    settings["rag_top_k"] = str(settings.get("rag_top_k", 4))
+    for key in ("rag_citations", "rag_fallback"):
+        value = settings.get(key)
+        if isinstance(value, str):
+            enabled = value.strip().lower() in {"1", "true", "yes", "on"}
+        else:
+            enabled = bool(value)
+        settings[key] = "true" if enabled else "false"
     return settings
+
+
+def get_rag_stats(user_id):
+    with get_database() as connection:
+        document_count = connection.execute(
+            "SELECT COUNT(*) FROM documents WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()[0]
+        chunk_row = connection.execute(
+            """
+            SELECT COUNT(*) AS chunks,
+                   SUM(CASE WHEN embedding_json IS NOT NULL THEN 1 ELSE 0 END) AS embedded
+            FROM document_chunks
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+    chunks = int(chunk_row["chunks"] or 0)
+    embedded = int(chunk_row["embedded"] or 0)
+    return {
+        "document_count": int(document_count or 0),
+        "chunk_count": chunks,
+        "embedded_chunk_count": embedded,
+        "pending_chunk_count": max(chunks - embedded, 0),
+        "coverage": round((embedded / chunks * 100) if chunks else 0, 1),
+        "embedding_model": EMBEDDING_MODEL,
+    }
 
 # Initialize the database and settings schema once during application startup.
 initialize_database()
@@ -684,7 +733,7 @@ def document_question():
                     relevant_chunks = retrieve_relevant_chunks(
                         question,
                         [{"chunks": chunks}],
-                        limit=4,
+                        limit=max(1, min(int(get_user_settings(session["user_id"])["rag_top_k"]), 8)),
                     )
                 except Exception as embedding_error:
                     app.logger.warning(
@@ -847,6 +896,108 @@ def remove_chat_document(document_id):
         if item != document_id
     ]
     return jsonify(success=True)
+
+
+@app.route("/api/rag/status")
+@login_required
+def rag_status():
+    return jsonify(success=True, rag=get_rag_stats(session["user_id"]))
+
+
+def find_uploaded_document_file(filename):
+    if not filename:
+        return None
+    for entry in os.listdir(UPLOAD_FOLDER):
+        path = os.path.join(UPLOAD_FOLDER, entry)
+        if not os.path.isfile(path):
+            continue
+        if entry == filename or entry.endswith("_" + filename):
+            return path
+    return None
+
+
+@app.route("/api/rag/documents/<int:document_id>/reindex", methods=["POST"])
+@login_required
+def reindex_document(document_id):
+    user_id = session["user_id"]
+    with get_database() as connection:
+        document = connection.execute(
+            "SELECT id, filename FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, user_id),
+        ).fetchone()
+        if not document:
+            return jsonify(success=False, error="Document not found."), 404
+
+        file_path = find_uploaded_document_file(document["filename"])
+        if not file_path:
+            return jsonify(success=False, error="Original upload is unavailable. Upload the document again."), 404
+
+        extracted_document = extract_document(file_path)
+        indexed_chunks = embed_document_chunks(
+            extracted_document["name"],
+            extracted_document["chunks"],
+        )
+        now = datetime.now().isoformat(timespec="seconds")
+        connection.execute(
+            "DELETE FROM document_chunks WHERE document_id = ? AND user_id = ?",
+            (document_id, user_id),
+        )
+        save_document_chunks(
+            connection,
+            document_id,
+            user_id,
+            indexed_chunks,
+            now,
+        )
+    DOCUMENTS.pop(str(document_id), None)
+    return jsonify(
+        success=True,
+        message="Document re-indexed successfully.",
+        rag=get_rag_stats(user_id),
+    )
+
+
+@app.route("/api/rag/documents/<int:document_id>", methods=["DELETE"])
+@login_required
+def delete_rag_document(document_id):
+    user_id = session["user_id"]
+    with get_database() as connection:
+        document = connection.execute(
+            "SELECT id, filename FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, user_id),
+        ).fetchone()
+        if not document:
+            return jsonify(success=False, error="Document not found."), 404
+
+        connection.execute(
+            "DELETE FROM document_chunks WHERE document_id = ? AND user_id = ?",
+            (document_id, user_id),
+        )
+        connection.execute(
+            "DELETE FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, user_id),
+        )
+
+    file_path = find_uploaded_document_file(document["filename"])
+    if file_path and os.path.isfile(file_path):
+        os.remove(file_path)
+
+    DOCUMENTS.pop(str(document_id), None)
+    selected_ids = [
+        item for item in session.get("chat_document_ids", [])
+        if str(item) != str(document_id)
+    ]
+    session["chat_document_ids"] = selected_ids
+    if str(session.get("document_db_id")) == str(document_id):
+        session.pop("document_db_id", None)
+        session.pop("document_path", None)
+        session.pop("document_name", None)
+
+    return jsonify(
+        success=True,
+        message="Document and RAG index deleted.",
+        rag=get_rag_stats(user_id),
+    )
 # =========================================================
 # AI CHAT AND STUDY TOOLS
 # =========================================================
@@ -871,11 +1022,16 @@ def chat():
         conversation_id = ensure_conversation(
             data.get("conversation_id"), user_text
         )
+        chat_preferences = dict(data.get("preferences", {}) or {})
+        account_settings = get_user_settings(session["user_id"])
+        chat_preferences.setdefault("rag_top_k", account_settings["rag_top_k"])
+        chat_preferences.setdefault("rag_citations", account_settings["rag_citations"])
+        chat_preferences.setdefault("rag_fallback", account_settings["rag_fallback"])
         answer, sources = chat_reply(
             messages=messages,
             mode=data.get("mode", "general"),
             documents=selected_chat_documents(),
-            preferences=data.get("preferences", {}),
+            preferences=chat_preferences,
         )
         save_message(conversation_id, "user", user_text)
         save_message(conversation_id, "assistant", answer)
@@ -1291,6 +1447,7 @@ def user_profile():
         user=user,
         message=message,
         error=error,
+        rag_stats=get_rag_stats(user_id),
     )
 # =========================================================
 # USER SETTINGS
@@ -1335,6 +1492,9 @@ def user_settings():
                 "summary_length": {"short", "medium", "long"},
                 "answer_style": {"concise", "balanced", "detailed"},
                 "output_format": {"paragraph", "bullets", "table"},
+                "rag_top_k": {"1", "2", "3", "4", "5", "6", "8"},
+                "rag_citations": {"true", "false"},
+                "rag_fallback": {"true", "false"},
             }
             values = {}
             for key, choices in allowed.items():
@@ -1368,7 +1528,13 @@ def user_settings():
         else:
             error = "Unknown settings action."
 
-    return render_template("settings.html", settings=get_user_settings(user_id), message=message, error=error)
+    return render_template(
+        "settings.html",
+        settings=get_user_settings(user_id),
+        rag_stats=get_rag_stats(user_id),
+        message=message,
+        error=error,
+    )
 
 
 # =========================================================
@@ -1410,18 +1576,22 @@ def api_user_settings():
             INSERT INTO user_settings (
                 user_id, theme, accent_color, font_size, layout_density,
                 reduced_motion, default_tool, summary_length, answer_style,
-                output_format, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                output_format, rag_top_k, rag_citations, rag_fallback, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 theme=excluded.theme, accent_color=excluded.accent_color,
                 font_size=excluded.font_size, layout_density=excluded.layout_density,
                 reduced_motion=excluded.reduced_motion, default_tool=excluded.default_tool,
                 summary_length=excluded.summary_length, answer_style=excluded.answer_style,
-                output_format=excluded.output_format, updated_at=excluded.updated_at
+                output_format=excluded.output_format, rag_top_k=excluded.rag_top_k,
+                rag_citations=excluded.rag_citations, rag_fallback=excluded.rag_fallback,
+                updated_at=excluded.updated_at
         """, (
             user_id, values["theme"], values["accent_color"], values["font_size"],
             values["layout_density"], reduced_motion, values["default_tool"],
             values["summary_length"], values["answer_style"], values["output_format"],
+            int(values["rag_top_k"]), 1 if values["rag_citations"] == "true" else 0,
+            1 if values["rag_fallback"] == "true" else 0,
             datetime.now().isoformat(timespec="seconds"),
         ))
     return jsonify(success=True, message="Settings saved successfully.", settings=get_user_settings(user_id))
@@ -1573,7 +1743,14 @@ def user_history():
     with get_database() as connection:
         uploaded = connection.execute(
             """
-            SELECT id, filename, uploaded_at
+            SELECT documents.id, documents.filename, documents.uploaded_at,
+                   (SELECT COUNT(*) FROM document_chunks
+                    WHERE document_chunks.document_id = documents.id
+                      AND document_chunks.user_id = documents.user_id) AS chunk_count,
+                   (SELECT COUNT(*) FROM document_chunks
+                    WHERE document_chunks.document_id = documents.id
+                      AND document_chunks.user_id = documents.user_id
+                      AND document_chunks.embedding_json IS NOT NULL) AS embedded_chunk_count
             FROM documents
             WHERE user_id = ?
             ORDER BY id DESC
@@ -1613,7 +1790,11 @@ def user_history():
         key=lambda item: str(item.get("uploaded_at", "")),
         reverse=True,
     )
-    return render_template("history.html", documents=items[:200])
+    return render_template(
+        "history.html",
+        documents=items[:200],
+        rag_stats=get_rag_stats(session["user_id"]),
+    )
 # =========================================================
 # LOGOUT
 # =========================================================
