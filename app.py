@@ -1041,6 +1041,20 @@ def chat():
         conversation_id = ensure_conversation(
             data.get("conversation_id"), user_text
         )
+        selected_documents = selected_chat_documents()
+        requested_mode = str(data.get("mode", "general")).lower()
+        if requested_mode in ("document", "query") and not selected_documents:
+            answer = "No document is selected for RAG. Add a document first, then ask your question."
+            save_message(conversation_id, "user", user_text)
+            save_message(conversation_id, "assistant", answer)
+            return jsonify(
+                success=True,
+                conversation_id=conversation_id,
+                answer=answer,
+                sources=[],
+                rag_used=False,
+                retrieved_chunks=0,
+            )
         chat_preferences = dict(data.get("preferences", {}) or {})
         account_settings = get_user_settings(session["user_id"])
         chat_preferences.setdefault("rag_top_k", account_settings["rag_top_k"])
@@ -1049,7 +1063,7 @@ def chat():
         answer, sources = chat_reply(
             messages=messages,
             mode=data.get("mode", "general"),
-            documents=selected_chat_documents(),
+            documents=selected_documents,
             preferences=chat_preferences,
         )
         save_message(conversation_id, "user", user_text)
@@ -1059,6 +1073,8 @@ def chat():
             conversation_id=conversation_id,
             answer=answer,
             sources=sources,
+            rag_used=bool(selected_documents and sources),
+            retrieved_chunks=len(sources),
         )
     except Exception as exception:
         app.logger.exception("Chat request failed")

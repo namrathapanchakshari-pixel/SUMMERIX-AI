@@ -869,6 +869,17 @@ async function send() {
 
     if (!message) return;
 
+    if ((mode === "document" || mode === "query") && documents.length === 0) {
+        addMessage("user", message);
+        addMessage(
+            "assistant",
+            "No document is selected for RAG. Use ＋ Add documents in the left panel, then ask your question."
+        );
+        $("chatInput").value = "";
+        $("suggestions").classList.add("hidden");
+        return;
+    }
+
     addMessage("user", message);
     $("chatInput").value = "";
 
@@ -894,6 +905,15 @@ async function send() {
         conversationId = data.conversation_id;
 
         addMessage("assistant", data.answer, data.sources || []);
+        if (mode === "document" || mode === "query") {
+            const status = data.rag_used
+                ? `Semantic RAG · ${data.retrieved_chunks || 0} source location(s) used`
+                : "RAG · No relevant document sections retrieved";
+            const statusElement = document.createElement("small");
+            statusElement.className = "sources";
+            statusElement.textContent = status;
+            $("messages").lastElementChild?.append(statusElement);
+        }
         loadHistory();
 
     } catch (e) {
