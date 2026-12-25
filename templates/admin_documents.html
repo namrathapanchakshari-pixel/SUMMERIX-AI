@@ -66,6 +66,10 @@
             </button>
         </header>
 
+        {% if admin_flash %}
+        <div class="admin-alert">{{ admin_flash }}</div>
+        {% endif %}
+
         <section class="stats-grid">
             <article class="stat-card">
                 <div class="stat-icon blue">▤</div>
@@ -116,6 +120,7 @@
                             <th>Uploaded by</th>
                             <th>Email address</th>
                             <th>Upload date</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
 
@@ -135,11 +140,18 @@
                             <td>{{ document.username or 'Unknown user' }}</td>
                             <td>{{ document.email or '-' }}</td>
                             <td>{{ document.uploaded_at }}</td>
+                            <td>
+                                <form method="POST" action="{{ url_for('admin_delete_document', document_id=document.id) }}"
+                                      class="admin-inline-action"
+                                      onsubmit="return confirm('Delete this document and its RAG index? This cannot be undone.');">
+                                    <button type="submit" class="admin-btn admin-btn-danger">Delete</button>
+                                </form>
+                            </td>
                         </tr>
 
                         {% else %}
                         <tr>
-                            <td colspan="5" class="empty-state">
+                            <td colspan="6" class="empty-state">
                                 No uploaded documents found.
                             </td>
                         </tr>

@@ -1946,8 +1946,19 @@ def admin_activity_export():
     if "admin_id" not in session:
         return redirect(url_for("admin_login"))
 
+    action_filter = request.args.get("action", "").strip()
+    search_query = request.args.get("q", "").strip()
+    filters = []
+    params = []
+    if action_filter:
+        filters.append("activity_logs.action LIKE ?")
+        params.append(f"%{action_filter}%")
+    if search_query:
+        filters.append("(users.username LIKE ? OR activity_logs.details LIKE ?)")
+        params.extend([f"%{search_query}%", f"%{search_query}%"])
+    where_sql = "WHERE " + " AND ".join(filters) if filters else ""
     with get_database() as connection:
-        activities = connection.execute("""
+        activities = connection.execute(f"""
             SELECT
                 activity_logs.id,
                 users.username,
@@ -1957,8 +1968,9 @@ def admin_activity_export():
             FROM activity_logs
             LEFT JOIN users
                 ON users.id = activity_logs.user_id
+            {where_sql}
             ORDER BY activity_logs.id DESC
-        """).fetchall()
+        """, params).fetchall()
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -2032,6 +2044,7 @@ def admin_users():
         page=page,
         total_pages=total_pages,
         search_query=search_query,
+        admin_flash=session.pop("admin_flash", None),
     )
 @app.route("/admin/documents")
 def admin_documents():
@@ -2085,7 +2098,57 @@ def admin_documents():
         page=page,
         total_pages=total_pages,
         search_query=search_query,
+        admin_flash=session.pop("admin_flash", None),
     )
+
+
+@app.route("/admin/users/<int:user_id>/reset-password", methods=["POST"])
+def admin_reset_user_password(user_id):
+    if "admin_id" not in session:
+        return redirect(url_for("admin_login"))
+    import secrets
+    import string
+
+    alphabet = string.ascii_letters + string.digits + "!@#$%"
+    temporary_password = "".join(secrets.choice(alphabet) for _ in range(16))
+    with get_database() as connection:
+        user = connection.execute(
+            "SELECT id, username FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not user:
+            return "User not found.", 404
+        connection.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (generate_password_hash(temporary_password), user_id),
+        )
+    session["admin_flash"] = (
+        f"Temporary password for {user['username']}: {temporary_password}"
+    )
+    return redirect(url_for("admin_users"))
+
+
+@app.route("/admin/documents/<int:document_id>/delete", methods=["POST"])
+def admin_delete_document(document_id):
+    if "admin_id" not in session:
+        return redirect(url_for("admin_login"))
+    with get_database() as connection:
+        document = connection.execute(
+            "SELECT id, filename FROM documents WHERE id = ?",
+            (document_id,),
+        ).fetchone()
+        if not document:
+            return "Document not found.", 404
+        connection.execute(
+            "DELETE FROM document_chunks WHERE document_id = ?",
+            (document_id,),
+        )
+        connection.execute(
+            "DELETE FROM documents WHERE id = ?",
+            (document_id,),
+        )
+    session["admin_flash"] = f"Deleted document: {document['filename']}"
+    return redirect(url_for("admin_documents"))
 
 
 @app.route("/admin/rag")
@@ -2138,7 +2201,44 @@ def admin_rag():
         coverage=round((embedded / chunks * 100) if chunks else 0, 1),
         model_rows=model_rows,
         recent_documents=recent_documents,
+        admin_flash=session.pop("admin_flash", None),
     )
+
+
+@app.route("/admin/rag/documents/<int:document_id>/reindex", methods=["POST"])
+def admin_reindex_document(document_id):
+    if "admin_id" not in session:
+        return redirect(url_for("admin_login"))
+    with get_database() as connection:
+        document = connection.execute(
+            "SELECT id, filename, user_id FROM documents WHERE id = ?",
+            (document_id,),
+        ).fetchone()
+        if not document:
+            return "Document not found.", 404
+        file_path = find_uploaded_document_file(document["filename"])
+        if not file_path:
+            session["admin_flash"] = "Original upload is unavailable; re-index cannot run."
+            return redirect(url_for("admin_rag"))
+        extracted_document = extract_document(file_path)
+        indexed_chunks = embed_document_chunks(
+            extracted_document["name"],
+            extracted_document["chunks"],
+        )
+        now = datetime.now().isoformat(timespec="seconds")
+        connection.execute(
+            "DELETE FROM document_chunks WHERE document_id = ?",
+            (document_id,),
+        )
+        save_document_chunks(
+            connection,
+            document_id,
+            document["user_id"],
+            indexed_chunks,
+            now,
+        )
+    session["admin_flash"] = f"Re-indexed document: {document['filename']}"
+    return redirect(url_for("admin_rag"))
 # =========================================================
 # SAVED RESULTS
 # =========================================================

@@ -39,6 +39,10 @@
             <button type="button" class="admin-btn admin-btn-secondary" data-admin-theme>◐ Theme</button>
         </header>
 
+        {% if admin_flash %}
+        <div class="admin-alert">{{ admin_flash }}</div>
+        {% endif %}
+
         <section class="stats-grid">
             <article class="stat-card">
                 <div class="stat-icon blue">▤</div><span>Documents</span><h2>{{ document_count }}</h2><small>Indexed source files</small>
@@ -79,7 +83,7 @@
             </div>
             <div class="table-wrapper">
                 <table class="admin-table">
-                    <thead><tr><th>Document</th><th>User</th><th>Chunks</th><th>Embedded</th><th>Uploaded</th></tr></thead>
+                    <thead><tr><th>Document</th><th>User</th><th>Chunks</th><th>Embedded</th><th>Uploaded</th><th>Actions</th></tr></thead>
                     <tbody>
                     {% for document in recent_documents %}
                         <tr>
@@ -88,9 +92,15 @@
                             <td>{{ document.chunks or 0 }}</td>
                             <td>{{ document.embedded or 0 }}</td>
                             <td>{{ document.uploaded_at }}</td>
+                            <td>
+                                <form method="POST" action="{{ url_for('admin_reindex_document', document_id=document.id) }}" class="admin-inline-action"
+                                      onsubmit="return confirm('Re-index this document?');">
+                                    <button type="submit" class="admin-btn admin-btn-secondary">Re-index</button>
+                                </form>
+                            </td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="5" class="empty-state">No documents available.</td></tr>
+                        <tr><td colspan="6" class="empty-state">No documents available.</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>
