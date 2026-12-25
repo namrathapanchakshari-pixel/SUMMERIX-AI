@@ -10,6 +10,13 @@ import uuid
 from functools import lru_cache, wraps
 from datetime import datetime, timedelta
 
+from db_adapter import get_database as get_adapter_database, is_postgres
+from object_storage import (
+    r2_is_configured,
+    upload_object,
+    ensure_local_object,
+)
+
 from dotenv import load_dotenv
 
 # =========================================================
@@ -112,10 +119,7 @@ def google_oauth_is_configured():
 # DATABASE
 # =========================================================
 def get_database():
-    connection = sqlite3.connect(DATABASE_PATH, timeout=15)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    return get_adapter_database()
 DEFAULT_USER_SETTINGS = {
     "theme": "system",
     "accent_color": "purple",
@@ -132,6 +136,92 @@ DEFAULT_USER_SETTINGS = {
 }
 def initialize_database():
     """Create application tables and migrate older database schemas."""
+    if is_postgres():
+        with get_database() as connection:
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGSERIAL PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    email TEXT UNIQUE,
+                    password_hash TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id TEXT PRIMARY KEY,
+                    user_id BIGINT,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS messages (
+                    id BIGSERIAL PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS admins (
+                    id BIGSERIAL PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    password TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS documents (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT,
+                    filename TEXT NOT NULL,
+                    uploaded_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS document_chunks (
+                    id BIGSERIAL PRIMARY KEY,
+                    document_id BIGINT NOT NULL,
+                    user_id BIGINT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    source TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    embedding_json TEXT,
+                    embedding_model TEXT,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(document_id, chunk_index)
+                );
+                CREATE TABLE IF NOT EXISTS activity_logs (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT,
+                    action TEXT NOT NULL,
+                    details TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS saved_results (
+                    id TEXT PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS user_settings (
+                    user_id BIGINT PRIMARY KEY,
+                    theme TEXT NOT NULL DEFAULT 'system',
+                    accent_color TEXT NOT NULL DEFAULT 'purple',
+                    font_size TEXT NOT NULL DEFAULT 'medium',
+                    layout_density TEXT NOT NULL DEFAULT 'comfortable',
+                    reduced_motion INTEGER NOT NULL DEFAULT 0,
+                    default_tool TEXT NOT NULL DEFAULT 'summary',
+                    summary_length TEXT NOT NULL DEFAULT 'medium',
+                    answer_style TEXT NOT NULL DEFAULT 'balanced',
+                    output_format TEXT NOT NULL DEFAULT 'paragraph',
+                    rag_top_k INTEGER NOT NULL DEFAULT 4,
+                    rag_citations INTEGER NOT NULL DEFAULT 1,
+                    rag_fallback INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_document_chunks_user_document
+                    ON document_chunks(user_id, document_id);
+                """
+            )
+        return
     with get_database() as connection:
         connection.executescript(
             """
@@ -233,6 +323,8 @@ def initialize_database():
                 "ALTER TABLE conversations ADD COLUMN user_id INTEGER"
             )
 def ensure_user_settings_table():
+    if is_postgres():
+        return
     with get_database() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS user_settings (
@@ -345,6 +437,15 @@ def current_document():
     file_path = session.get("document_path")
     document_name = session.get("document_name")
     if (
+        r2_is_configured()
+        and document_name
+        and (not file_path or not os.path.isfile(file_path))
+    ):
+        cached_path = os.path.join(UPLOAD_FOLDER, f"r2_cache_{document_name}")
+        if ensure_local_object(document_name, cached_path):
+            file_path = cached_path
+            session["document_path"] = cached_path
+    if (
         not file_path
         or not document_name
         or not safe_upload_path(file_path)
@@ -414,10 +515,18 @@ def save_document_chunks(connection, document_id, user_id, chunks, created_at):
         vector = chunk.get("embedding")
         connection.execute(
             """
-            INSERT OR REPLACE INTO document_chunks
+            INSERT INTO document_chunks
                 (document_id, user_id, chunk_index, source, location,
                  content, embedding_json, embedding_model, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(document_id, chunk_index) DO UPDATE SET
+                user_id = EXCLUDED.user_id,
+                source = EXCLUDED.source,
+                location = EXCLUDED.location,
+                content = EXCLUDED.content,
+                embedding_json = EXCLUDED.embedding_json,
+                embedding_model = EXCLUDED.embedding_model,
+                created_at = EXCLUDED.created_at
             """,
             (
                 document_id,
@@ -561,6 +670,11 @@ def workspace():
                     UPLOAD_FOLDER, f"{uuid.uuid4().hex}_{filename}"
                 )
                 uploaded_file.save(file_path)
+                if r2_is_configured():
+                    upload_object(
+                        os.path.basename(file_path),
+                        file_path=file_path,
+                    )
                 extracted_document = extract_document(file_path)
                 try:
                     indexed_chunks = embed_document_chunks(
@@ -830,6 +944,11 @@ def chat_documents():
                     UPLOAD_FOLDER, f"{uuid.uuid4().hex}_{filename}"
                 )
                 uploaded_file.save(file_path)
+                if r2_is_configured():
+                    upload_object(
+                        os.path.basename(file_path),
+                        file_path=file_path,
+                    )
                 uploaded_paths.append(file_path)
                 extracted_document = extract_document(file_path)
                 try:
