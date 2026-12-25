@@ -649,6 +649,8 @@ def document_question():
             raise ValueError("Enter a question first.")
         _, document_text = current_document()
         rag_context = document_text
+        relevant_chunks = []
+        rag_used = False
         document_db_id = session.get("document_db_id")
         if document_db_id:
             with get_database() as connection:
@@ -682,7 +684,7 @@ def document_question():
                     relevant_chunks = retrieve_relevant_chunks(
                         question,
                         [{"chunks": chunks}],
-                        limit=8,
+                        limit=4,
                     )
                 except Exception as embedding_error:
                     app.logger.warning(
@@ -692,16 +694,28 @@ def document_question():
                     relevant_chunks = []
 
                 if relevant_chunks:
+                    rag_used = True
                     rag_context = "\n\n".join(
                         "SOURCE: "
-                        f"{chunk.get('source', 'Document')} - "
+                        f"{session.get('document_name', 'Document')} - "
                         f"{chunk.get('location', 'Unknown location')}\n"
                         f"{chunk.get('text', '')}"
                         for chunk in relevant_chunks
                     )
 
         answer = answer_document_question(rag_context, question)
-        return jsonify(success=True, answer=answer)
+        sources = list(dict.fromkeys(
+            f"{session.get('document_name', 'Document')} - "
+            f"{chunk.get('location', 'Unknown location')}"
+            for chunk in relevant_chunks
+        ))
+        return jsonify(
+            success=True,
+            answer=answer,
+            sources=sources,
+            rag_used=rag_used,
+            retrieved_chunks=len(relevant_chunks),
+        )
     except Exception as exception:
         return jsonify(success=False, error=str(exception)), 400
 @app.route("/api/result-question", methods=["POST"])

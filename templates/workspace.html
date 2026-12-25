@@ -393,20 +393,6 @@
 
         <article class="result" id="resultText">{{ result }}</article>
 
-
-
-        <div class="document-question">
-
-            <h3>Ask your document</h3>
-
-            <textarea id="documentQuestion" placeholder="Ask a question about your uploaded document..."></textarea>
-
-            <button class="secondary" id="askDocument" type="button">Ask document</button>
-
-            <div class="document-answer hidden" id="documentAnswer"></div>
-
-        </div>
-
     {% else %}
 
         <div class="empty">
@@ -419,6 +405,33 @@
 
         </div>
 
+    {% endif %}
+
+    {% if document_name %}
+        <div class="document-question" id="documentQuestionPanel">
+            <div class="document-question-heading">
+                <div>
+                    <h3>Ask your document</h3>
+                    <p>Semantic retrieval finds relevant sections before answering.</p>
+                </div>
+                <span class="rag-badge">RAG enabled</span>
+            </div>
+
+            <div class="document-question-prompts" aria-label="Suggested questions">
+                <button type="button" data-question="What are the main topics covered in this document?">Main topics</button>
+                <button type="button" data-question="Summarize the key points in this document.">Summarize</button>
+                <button type="button" data-question="What conclusions or recommendations are mentioned?">Conclusions</button>
+            </div>
+
+            <textarea id="documentQuestion" placeholder="Ask a question about your uploaded document..."></textarea>
+            <button class="secondary" id="askDocument" type="button">Ask document</button>
+
+            <div class="document-answer hidden" id="documentAnswer">
+                <div class="document-answer-status hidden" id="documentAnswerStatus"></div>
+                <div class="document-answer-sources hidden" id="documentAnswerSources"></div>
+                <div class="document-answer-body" id="documentAnswerBody"></div>
+            </div>
+        </div>
     {% endif %}
 
 </section>
@@ -665,14 +678,28 @@ if ($("copyResult")) {
 
 // Ask a question about the uploaded document
 if ($("askDocument")) {
+    document.querySelectorAll("[data-question]").forEach(button => {
+        button.addEventListener("click", () => {
+            $("documentQuestion").value = button.dataset.question;
+            $("documentQuestion").focus();
+        });
+    });
+
     $("askDocument").onclick = async () => {
         const q = $("documentQuestion").value.trim();
         const box = $("documentAnswer");
+        const status = $("documentAnswerStatus");
+        const sources = $("documentAnswerSources");
+        const body = $("documentAnswerBody");
 
         if (!q) return;
 
         box.classList.remove("hidden");
-        box.textContent = "Searching your document…";
+        status.classList.remove("hidden");
+        status.textContent = "Searching semantically relevant document sections…";
+        sources.classList.add("hidden");
+        sources.replaceChildren();
+        body.textContent = "";
 
         try {
             const data = await api("/api/document-question", {
@@ -683,9 +710,26 @@ if ($("askDocument")) {
                 body: JSON.stringify({ question: q })
             });
 
-            box.textContent = data.answer;
+            const retrievalText = data.rag_used
+                ? `Semantic RAG · ${data.retrieved_chunks || 0} sections retrieved`
+                : "Document text used · semantic retrieval unavailable";
+            status.textContent = retrievalText;
+
+            if (Array.isArray(data.sources) && data.sources.length) {
+                sources.classList.remove("hidden");
+                sources.textContent = "Sources: ";
+                data.sources.forEach((source, index) => {
+                    if (index) sources.append(document.createTextNode(" · "));
+                    const pill = document.createElement("span");
+                    pill.textContent = source;
+                    sources.append(pill);
+                });
+            }
+
+            body.textContent = data.answer || "";
         } catch (e) {
-            box.textContent = e.message;
+            status.textContent = "Question failed";
+            body.textContent = e.message;
         }
     };
 }
