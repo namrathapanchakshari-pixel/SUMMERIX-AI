@@ -389,7 +389,7 @@ def selected_chat_documents():
         chunks = []
         for row in rows:
             chunk = {
-                "source": row["source"],
+                "source": document["filename"],
                 "location": row["location"],
                 "text": row["content"],
             }
@@ -574,6 +574,8 @@ def workspace():
                         embedding_error,
                     )
                     indexed_chunks = extracted_document["chunks"]
+                for chunk in indexed_chunks:
+                    chunk["source"] = filename
                 now = datetime.now().isoformat(timespec="seconds")
                 with get_database() as connection:
                     document_cursor = connection.execute(
@@ -700,6 +702,7 @@ def document_question():
         rag_context = document_text
         relevant_chunks = []
         rag_used = False
+        rag_settings = get_user_settings(session["user_id"])
         document_db_id = session.get("document_db_id")
         if document_db_id:
             with get_database() as connection:
@@ -733,7 +736,8 @@ def document_question():
                     relevant_chunks = retrieve_relevant_chunks(
                         question,
                         [{"chunks": chunks}],
-                        limit=max(1, min(int(get_user_settings(session["user_id"])["rag_top_k"]), 8)),
+                        limit=max(1, min(int(rag_settings["rag_top_k"]), 8)),
+                        minimum_similarity=0.20,
                     )
                 except Exception as embedding_error:
                     app.logger.warning(
@@ -752,12 +756,25 @@ def document_question():
                         for chunk in relevant_chunks
                     )
 
+        if relevant_chunks:
+            rag_used = True
+        elif rag_settings["rag_fallback"] == "false":
+            return jsonify(
+                success=True,
+                answer="This information is not available in the uploaded document.",
+                sources=[],
+                rag_used=False,
+                retrieved_chunks=0,
+            )
+
         answer = answer_document_question(rag_context, question)
-        sources = list(dict.fromkeys(
-            f"{session.get('document_name', 'Document')} - "
-            f"{chunk.get('location', 'Unknown location')}"
-            for chunk in relevant_chunks
-        ))
+        sources = []
+        if rag_settings["rag_citations"] == "true":
+            sources = list(dict.fromkeys(
+                f"{session.get('document_name', 'Document')} - "
+                f"{chunk.get('location', 'Unknown location')}"
+                for chunk in relevant_chunks
+            ))
         return jsonify(
             success=True,
             answer=answer,
@@ -827,6 +844,8 @@ def chat_documents():
                         embedding_error,
                     )
                     indexed_chunks = extracted_document["chunks"]
+                for chunk in indexed_chunks:
+                    chunk["source"] = filename
                 now = datetime.now().isoformat(timespec="seconds")
                 with get_database() as connection:
                     document_cursor = connection.execute(

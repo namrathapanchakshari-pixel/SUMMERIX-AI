@@ -94,7 +94,12 @@ def _terms(value):
 # DOCUMENT RELEVANCE
 # ============================================================
 
-def relevant_context(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
+def relevant_context(
+    question,
+    documents,
+    limit=DOCUMENT_CONTEXT_LIMIT,
+    allow_fallback=True,
+):
 
     question = _clean_text(question)
 
@@ -106,6 +111,7 @@ def relevant_context(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
             question,
             documents,
             limit=limit,
+            minimum_similarity=0.20,
         )
         if semantic_chunks:
             return semantic_chunks
@@ -114,6 +120,9 @@ def relevant_context(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
             f"[SUMMARIX AI] Semantic retrieval unavailable: {error}",
             flush=True,
         )
+
+    if not allow_fallback:
+        return []
 
     # Fall back to keyword overlap when embeddings are unavailable or retrieval fails.
     keywords = _terms(question)
@@ -156,12 +165,18 @@ def relevant_context(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
     ]
 
 
-def _source_block(question, documents, limit=DOCUMENT_CONTEXT_LIMIT):
+def _source_block(
+    question,
+    documents,
+    limit=DOCUMENT_CONTEXT_LIMIT,
+    allow_fallback=True,
+):
 
     chunks = relevant_context(
         question,
         documents,
-        limit=limit
+        limit=limit,
+        allow_fallback=allow_fallback,
     )
 
     if not chunks:
@@ -316,6 +331,18 @@ def _build_chat_prompt(
 
         detail_rule = "Provide balanced explanations."
 
+        citations_enabled = str(
+            (preferences or {}).get("rag_citations", "true")
+        ).lower() == "true"
+        citation_rule = (
+            "When using document excerpts, cite using:\n"
+            "[Source: filename - page/section]\n"
+            "Only use source labels actually supplied."
+            if citations_enabled
+            else "Do not invent citations. If source labels are useful, mention "
+                 "the document name only without fabricated page or section details."
+        )
+
     history = _build_history(messages)
 
     return f"""
@@ -343,10 +370,7 @@ MODE:
 {mode_rule}
 
 CITATIONS:
-When using document excerpts, cite using:
-[Source: filename - page/section]
-
-Only use source labels actually supplied.
+{citation_rule}
 
 CONVERSATION HISTORY:
 {history or "No previous conversation."}
@@ -397,10 +421,13 @@ def chat_reply(
     except (TypeError, ValueError):
         rag_limit = DOCUMENT_CONTEXT_LIMIT
 
+    rag_fallback = str((preferences or {}).get("rag_fallback", "true")).lower() == "true"
+
     context, sources = _source_block(
         latest,
         documents or [],
-        limit=rag_limit
+        limit=rag_limit,
+        allow_fallback=rag_fallback,
     )
 
     prompt = _build_chat_prompt(

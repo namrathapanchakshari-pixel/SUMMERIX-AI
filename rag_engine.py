@@ -86,7 +86,12 @@ def embed_question(question):
     return vectors[0]
 
 
-def retrieve_relevant_chunks(question, documents, limit=4):
+def retrieve_relevant_chunks(
+    question,
+    documents,
+    limit=4,
+    minimum_similarity=None,
+):
     """Rank document chunks semantically by cosine similarity."""
     question = str(question or "").strip()
     if not question:
@@ -96,6 +101,15 @@ def retrieve_relevant_chunks(question, documents, limit=4):
         result_limit = max(1, int(limit))
     except (TypeError, ValueError):
         result_limit = 4
+
+    try:
+        similarity_floor = (
+            None
+            if minimum_similarity is None
+            else float(minimum_similarity)
+        )
+    except (TypeError, ValueError):
+        similarity_floor = None
 
     question_vector = embed_question(question)
     ranked = []
@@ -114,7 +128,9 @@ def retrieve_relevant_chunks(question, documents, limit=4):
             if len(question_vector) != len(chunk_vector):
                 continue
             score = cosine_similarity(question_vector, chunk_vector)
-            if math.isfinite(score):
+            if math.isfinite(score) and (
+                similarity_floor is None or score >= similarity_floor
+            ):
                 ranked.append((score, chunk))
 
     ranked.sort(key=lambda item: item[0], reverse=True)
