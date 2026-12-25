@@ -121,12 +121,13 @@
 
                     <tbody>
                         {% for document in documents %}
+                        {% set extension = (document.filename or '').rsplit('.', 1)[-1].upper() if '.' in (document.filename or '') else 'FILE' %}
                         <tr>
                             <td>#{{ document.id }}</td>
 
                             <td>
                                 <div class="table-user">
-                                    <div class="document-icon">PDF</div>
+                                    <div class="document-icon">{{ extension[:4] }}</div>
                                     <strong>{{ document.filename }}</strong>
                                 </div>
                             </td>

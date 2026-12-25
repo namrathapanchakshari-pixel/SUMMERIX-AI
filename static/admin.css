@@ -200,6 +200,29 @@ body.admin-body {
 }
 
 .admin-table {
+    min-width: 760px;
+}
+
+.admin-sidebar {
+    overflow-y: auto;
+}
+
+.admin-profile-mini {
+    min-width: 0;
+}
+
+.admin-profile-mini > div:last-child {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.admin-profile-mini strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-table {
     white-space: normal;
 }
 
@@ -376,6 +399,7 @@ body.admin-body {
     font-size: 13px;
     font-weight: 600;
     transition: .2s ease;
+    white-space: nowrap;
 }
 
 .admin-nav a:hover,
