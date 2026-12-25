@@ -1094,11 +1094,83 @@ body.admin-body.admin-light {
 
     .admin-sidebar {
         position: fixed;
-        width: 72px;
+        width: 210px !important;
+        padding: 18px 12px !important;
     }
 
     .admin-main {
-        width: calc(100% - 72px) !important;
-        margin-left: 72px !important;
+        width: calc(100% - 210px) !important;
+        margin-left: 210px !important;
+    }
+}
+
+@media (max-width: 520px) {
+    .admin-sidebar {
+        position: static !important;
+        width: 100% !important;
+    }
+
+    .admin-main {
+        width: 100% !important;
+        margin-left: 0 !important;
+    }
+}
+
+/* Dashboard density: KPIs should be visible without a large decorative banner. */
+.admin-main .welcome-panel {
+    min-height: 92px !important;
+    margin: 14px 0 16px !important;
+    padding: 16px 18px !important;
+}
+
+.admin-main .welcome-panel h2 {
+    margin: 2px 0 4px !important;
+    font-size: 19px !important;
+}
+
+.admin-main .welcome-panel p {
+    font-size: 11px !important;
+}
+
+.admin-main .welcome-decoration {
+    font-size: 58px !important;
+}
+
+.admin-main .stats-grid {
+    margin: 0 0 18px !important;
+}
+
+.admin-main .stat-card {
+    min-height: 108px !important;
+    padding: 15px 16px !important;
+}
+
+.admin-main .stat-card h2 {
+    margin: 5px 0 1px !important;
+    font-size: 25px !important;
+}
+
+@media (max-width: 1150px) {
+    .admin-main .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 760px) {
+    .admin-main .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    .admin-main .welcome-decoration {
+        display: none;
+    }
+
+    .admin-main .admin-topbar {
+        min-height: auto !important;
+        margin-bottom: 8px !important;
+    }
+
+    .admin-main .admin-topbar h1 {
+        font-size: 22px !important;
     }
 }
