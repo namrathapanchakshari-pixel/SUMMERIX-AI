@@ -718,24 +718,30 @@ let mode = "general";
 let documents = [];
 let answerMode = "explain";
 
+function setCopilotMode(nextMode) {
+    mode = nextMode === "document" ? "document" : "general";
+    document.querySelectorAll("[data-chat-mode]").forEach(item => {
+        item.classList.toggle("active", item.dataset.chatMode === mode);
+    });
+    const status = $("ragChatDocumentStatus");
+    if (status) {
+        status.textContent = mode === "document"
+            ? (documents.length ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected` : "Add a document to begin")
+            : "General chat · no document required";
+    }
+    $("chatInput").placeholder =
+        mode === "document"
+            ? "Ask about your selected documents…"
+            : "Chat with SUMMARIX AI…";
+}
+
 document.querySelectorAll("[data-chat-mode]").forEach(button => {
     button.addEventListener("click", () => {
-        mode = button.dataset.chatMode;
-        document.querySelectorAll("[data-chat-mode]").forEach(item => {
-            item.classList.toggle("active", item === button);
-        });
-        const status = $("ragChatDocumentStatus");
-        if (status) {
-            status.textContent = mode === "document"
-                ? (documents.length ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected` : "Add a document to begin")
-                : "General chat · no document required";
-        }
-        $("chatInput").placeholder =
-            mode === "document"
-                ? "Ask about your selected documents…"
-                : "Chat with SUMMARIX AI…";
+        setCopilotMode(button.dataset.chatMode);
     });
 });
+
+setCopilotMode("general");
 
 const preferences = () => ({
     language: "English",
