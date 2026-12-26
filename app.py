@@ -1306,7 +1306,7 @@ def user_register():
                 session["user_id"] = user_id
                 session["username"] = username
                 session["email"] = email
-                return redirect(url_for("workspace"))
+                return redirect(url_for("user_login", registered="1"))
             except sqlite3.IntegrityError:
                 error = "That username or email is already registered."
     return render_template(
@@ -1317,6 +1317,7 @@ def user_register():
 @app.route("/login", methods=["GET", "POST"])
 def user_login():
     error = None
+    registered = request.args.get("registered") == "1"
     if request.method == "POST":
         username_or_email = request.form.get(
             "username_or_email", ""
@@ -1345,6 +1346,7 @@ def user_login():
     return render_template(
         "login.html",
         error=error,
+        registered=registered,
         google_enabled=google_oauth_is_configured(),
     )
 # =========================================================

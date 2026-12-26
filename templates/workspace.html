@@ -700,7 +700,7 @@ if ($("askDocument")) {
                 });
             }
 
-            body.textContent = data.answer || "";
+            body.textContent = normalizeDocumentAnswer(data.answer || "");
         } catch (e) {
             status.textContent = "Question failed";
             body.textContent = e.message;
@@ -735,9 +735,17 @@ document.querySelectorAll("[data-answer-mode]").forEach(button => {
 // Display a chat message
 function normalizeChatBullets(text) {
     return String(text || "").split(/\r?\n/).map(line => {
+        line = line.trim();
+        if (line.length >= 2 && (line[0] === "*" || line[0] === "_") && line[line.length - 1] === line[0]) {
+            line = line.slice(1, -1).trim();
+        }
         const match = line.match(/^(\s*)(?:\*{1,3}|[-+])\s+(.+)$/);
         return match ? `${match[1]}• ${match[2]}` : line;
-    }).join("\n");
+    }).join("\n").replace(/^\*+|\*+$/g, "").trim();
+}
+
+function normalizeDocumentAnswer(text) {
+    return normalizeChatBullets(text);
 }
 
 function bubble(role, text, sources = []) {

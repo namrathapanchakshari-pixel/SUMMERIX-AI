@@ -648,11 +648,14 @@ def normalize_markdown_bullets(text):
     """Render Markdown list markers as clean Unicode bullets for plain-text UI."""
     normalized = []
     for line in str(text or "").replace("â€¢", "\u2022").splitlines():
+        line = line.strip()
+        if len(line) >= 2 and line[0] in "*_" and line[-1] == line[0]:
+            line = line[1:-1].strip()
         match = _MARKDOWN_BULLET.match(line)
         normalized.append(
             f"{match.group(1)}• {match.group(2)}" if match else line
         )
-    return "\n".join(normalized).strip()
+    return "\n".join(normalized).strip().strip("*_").strip()
 
 
 def _format_document_output(text, tool, summary_style):
