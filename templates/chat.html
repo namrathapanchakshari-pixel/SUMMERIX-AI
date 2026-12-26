@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUMMARIX AI Chat</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='chat.css', v='20261226-v1') }}">
+</head>
+<body>
+<div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-card">
+        <span aria-hidden="true">📄</span>
+        <strong>Drop document to chat with it</strong>
+        <small>PDF, DOCX, PPTX, XLSX, TXT, CSV, MD, or JSON · indexed with semantic RAG</small>
+    </div>
+</div>
+
+<div class="modal-backdrop hidden" id="libraryModal" role="dialog" aria-label="Document library">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <strong>Attach from your library</strong>
+                <small>Previously uploaded documents indexed for RAG</small>
+            </div>
+            <button type="button" class="icon-btn" id="closeLibrary" aria-label="Close library">×</button>
+        </div>
+        <div class="modal-body" id="libraryList"></div>
+    </div>
+</div>
+
+<div class="app-shell" id="appShell" data-username="{{ username or '' }}">
+    <div class="sidebar-scrim" id="sidebarScrim"></div>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Chat history and documents">
+        <div class="sidebar-top">
+            <a class="brand-link" href="{{ url_for('workspace') }}">
+                <span class="brand-spark" aria-hidden="true">✦</span>
+                <span>SUMMARIX <span class="ai-tag">AI</span></span>
+            </a>
+            <button type="button" class="icon-btn" id="closeSidebar" aria-label="Close sidebar" title="Hide sidebar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <button type="button" class="new-chat-btn" id="newChatBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>New chat</span>
+        </button>
+
+        <div class="sidebar-section">
+            <div class="section-head">
+                <span>Documents (RAG)</span>
+                <button type="button" class="pill-action" id="openLibraryBtn">Library</button>
+            </div>
+            <label class="upload-side-btn" for="chatFiles">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span>Upload document</span>
+                <input class="file-input-hidden" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json" multiple>
+            </label>
+            <div class="doc-list" id="docList"></div>
+        </div>
+
+        <div class="sidebar-section sidebar-history-section">
+            <div class="section-head">
+                <span>Recent chats</span>
+            </div>
+            <input class="history-search" type="search" id="historySearch" placeholder="Search chats...">
+            <div class="history-list" id="historyList"></div>
+        </div>
+
+        <div class="sidebar-footer">
+            <span class="rag-status-badge" id="ragBadge"><i></i> RAG · {{ rag_stats.embedded_chunk_count }}/{{ rag_stats.chunk_count }} chunks indexed</span>
+            <div class="sidebar-nav-links">
+                <a href="{{ url_for('workspace') }}">Studio</a>
+                <a href="{{ url_for('user_history') }}">History</a>
+                <a href="{{ url_for('user_settings') }}">Settings</a>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Full-Page Chat -->
+    <main class="main">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button type="button" class="icon-btn" id="toggleSidebar" aria-label="Toggle sidebar" title="Toggle sidebar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="18" x2="20" y2="18"></line></svg>
+                </button>
+                <div class="topbar-title">
+                    <strong>SUMMARIX AI Chat</strong>
+                    <small id="statusSubtitle">Smart Chat · Ready</small>
+                </div>
+            </div>
+
+            <div class="topbar-right">
+                <div class="mode-switch" role="tablist" aria-label="Chat mode">
+                    <button type="button" role="tab" data-mode="auto" class="active" title="Answers anything like Gemini, and automatically uses attached documents with RAG">Smart Chat</button>
+                    <button type="button" role="tab" data-mode="document" title="Answers strictly from attached documents only">Doc Only</button>
+                </div>
+
+                <div class="export-wrap">
+                    <button type="button" class="icon-btn" id="exportBtn" aria-label="Export chat" title="Export chat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </button>
+                    <div class="export-menu hidden" id="exportMenu">
+                        <button type="button" data-export="txt">Export as TXT</button>
+                        <button type="button" data-export="docx">Export as DOCX</button>
+                        <button type="button" data-export="pdf">Export as PDF</button>
+                    </div>
+                </div>
+
+                <a class="nav-back-btn" href="{{ url_for('workspace') }}">
+                    <span>←</span>
+                    <span class="label-text">Document Studio</span>
+                </a>
+            </div>
+        </header>
+
+        <section class="messages" id="messages"></section>
+
+        <footer class="composer-area">
+            <div class="style-pills" aria-label="Answer style">
+                <button type="button" class="active" data-style="explain">Explain</button>
+                <button type="button" data-style="summary">Summary</button>
+                <button type="button" data-style="exam">Exam prep</button>
+            </div>
+
+            <div class="composer">
+                <div class="attached-chips hidden" id="attachedChips"></div>
+                <div class="composer-row">
+                    <div class="attach-wrap">
+                        <button type="button" class="attach-btn" id="attachBtn" aria-label="Add document" aria-expanded="false" title="Upload or attach document">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+                        </button>
+                        <div class="attach-menu hidden" id="attachMenu" role="menu">
+                            <button type="button" role="menuitem" id="attachUploadBtn">
+                                <span aria-hidden="true">⬆️</span>
+                                <span><strong>Upload from device</strong><small>PDF, DOCX, PPTX, XLSX, TXT, CSV, MD, JSON</small></span>
+                            </button>
+                            <button type="button" role="menuitem" id="attachLibraryBtn">
+                                <span aria-hidden="true">📚</span>
+                                <span><strong>Select from library</strong><small>Reuse your previously indexed documents</small></span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <textarea id="chatInput" rows="1" placeholder="Ask SUMMARIX AI anything..."></textarea>
+
+                    <button type="button" class="send-btn" id="sendBtn" aria-label="Send message" title="Send (Enter)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="composer-foot">Enter to send · Shift+Enter for new line · Drop any file onto the page to ask questions with RAG</div>
+        </footer>
+    </main>
+</div>
+
+<script>
+(() => {
+    const $ = id => document.getElementById(id);
+    const appShell = $("appShell");
+    const messagesEl = $("messages");
+    const inputEl = $("chatInput");
+    const sendBtn = $("sendBtn");
+    const statusSubtitle = $("statusSubtitle");
+    const docListEl = $("docList");
+    const attachedChipsEl = $("attachedChips");
+    const historyListEl = $("historyList");
+    const historySearchEl = $("historySearch");
+    const ragBadge = $("ragBadge");
+    const chatFiles = $("chatFiles");
+    const attachBtn = $("attachBtn");
+    const attachMenu = $("attachMenu");
+    const exportBtn = $("exportBtn");
+    const exportMenu = $("exportMenu");
+    const libraryModal = $("libraryModal");
+    const libraryList = $("libraryList");
+    const dropOverlay = $("dropOverlay");
+    const username = (appShell.dataset.username || "").trim();
+
+    const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+    const ALLOWED_EXT = new Set(["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "txt", "csv", "md", "json"]);
+
+    let conversation = [];
+    let conversationId = null;
+    let mode = "auto";
+    let answerStyle = "explain";
+    let documents = {{ initial_documents | tojson }};
+    let allConversations = [];
+    let sending = false;
+
+    if (window.innerWidth <= 820) {
+        appShell.classList.add("sidebar-collapsed");
+    }
+
+    const api = async (url, options = {}) => {
+        const res = await fetch(url, options);
+        let data;
+        try { data = await res.json(); }
+        catch { throw new Error("Server returned an unexpected response."); }
+        if (!res.ok || !data.success) throw new Error(data.error || "Request failed.");
+        return data;
+    };
+
+    const escapeHtml = val => String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    function formatInline(escaped) {
+        return escaped
+            .replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>')
+            .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+            .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+            .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
+            .replace(/\[Source:\s*([^\]]+)\]/gi, '<span class="cite-badge">$1</span>');
+    }
+
+    function renderMarkdown(raw) {
+        const text = String(raw || "").replace(/\r\n/g, "\n");
+        const codeBlocks = [];
+        const safe = text.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_m, lang, code) => {
+            const idx = codeBlocks.length;
+            codeBlocks.push(
+                `<div class="code-block"><div class="code-head"><span>${escapeHtml((lang || "code").toLowerCase())}</span><button type="button" class="code-copy">Copy</button></div><pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre></div>`
+            );
+            return `\u0000CB_${idx}\u0000`;
+        });
+
+        const lines = safe.split("\n");
+        const out = [];
+        let listType = null;
+        let inTable = false;
+
+        const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = null; } };
+        const closeTable = () => { if (inTable) { out.push("</tbody></table></div>"); inTable = false; } };
+
+        for (let i = 0; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (/^\u0000CB_\d+\u0000$/.test(trimmed)) {
+                closeList(); closeTable(); out.push(trimmed); continue;
+            }
+            if (!trimmed) { closeList(); closeTable(); continue; }
+
+            if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+                const cells = trimmed.slice(1, -1).split("|").map(c => c.trim());
+                if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+                closeList();
+                if (!inTable) {
+                    inTable = true;
+                    const next = (lines[i + 1] || "").trim();
+                    const isHead = next.startsWith("|") && /^\|[\s:|-]+\|$/.test(next);
+                    out.push('<div class="table-wrap"><table>');
+                    if (isHead) {
+                        out.push("<thead><tr>" + cells.map(c => `<th>${formatInline(escapeHtml(c))}</th>`).join("") + "</tr></thead><tbody>");
+                    } else {
+                        out.push("<tbody><tr>" + cells.map(c => `<td>${formatInline(escapeHtml(c))}</td>`).join("") + "</tr>");
+                    }
+                } else {
+                    out.push("<tr>" + cells.map(c => `<td>${formatInline(escapeHtml(c))}</td>`).join("") + "</tr>");
+                }
+                continue;
+            } else {
+                closeTable();
+            }
+
+            const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
+            if (h) {
+                closeList();
+                const lvl = Math.min(h[1].length + 1, 4);
+                out.push(`<h${lvl}>${formatInline(escapeHtml(h[2]))}</h${lvl}>`);
+                continue;
+            }
+            if (/^([-*_]){3,}$/.test(trimmed)) { closeList(); out.push("<hr>"); continue; }
+            if (trimmed.startsWith("> ")) {
+                closeList(); out.push(`<blockquote>${formatInline(escapeHtml(trimmed.slice(2)))}</blockquote>`); continue;
+            }
+            const ul = trimmed.match(/^(?:[-*+•])\s+(.+)$/);
+            if (ul) {
+                if (listType !== "ul") { closeList(); out.push("<ul>"); listType = "ul"; }
+                out.push(`<li>${formatInline(escapeHtml(ul[1]))}</li>`); continue;
+            }
+            const ol = trimmed.match(/^\d+[.)]\s+(.+)$/);
+            if (ol) {
+                if (listType !== "ol") { closeList(); out.push("<ol>"); listType = "ol"; }
+                out.push(`<li>${formatInline(escapeHtml(ol[1]))}</li>`); continue;
+            }
+            closeList();
+            out.push(`<p>${formatInline(escapeHtml(trimmed))}</p>`);
+        }
+        closeList(); closeTable();
+        let html = out.join("");
+        codeBlocks.forEach((b, i) => { html = html.replace(`\u0000CB_${i}\u0000`, b); });
+        return html;
+    }
+
+    function autoResize() {
+        inputEl.style.height = "auto";
+        inputEl.style.height = Math.min(inputEl.scrollHeight, 180) + "px";
+    }
+
+    function updateStatus() {
+        if (mode === "document") {
+            statusSubtitle.textContent = documents.length
+                ? `Doc Only (RAG) · ${documents.length} file${documents.length === 1 ? "" : "s"} attached`
+                : "Doc Only · Attach a document first";
+            inputEl.placeholder = documents.length
+                ? "Ask strictly about your attached documents..."
+                : "Attach a document with ＋ first...";
+        } else {
+            statusSubtitle.textContent = documents.length
+                ? `Smart Chat + RAG · ${documents.length} file${documents.length === 1 ? "" : "s"} ready`
+                : "Smart Chat · Ready";
+            inputEl.placeholder = documents.length
+                ? "Ask anything, or ask about your attached document..."
+                : "Ask SUMMARIX AI anything...";
+        }
+    }
+
+    function setMode(nextMode) {
+        mode = nextMode === "document" ? "document" : "auto";
+        document.querySelectorAll("[data-mode]").forEach(btn => {
+            btn.classList.toggle("active", btn.dataset.mode === mode);
+        });
+        updateStatus();
+        if (!conversation.length) render();
+    }
+
+    function renderWelcome() {
+        const greeting = username ? `Hello, ${username}` : "Hello there";
+        const cards = documents.length
+            ? [
+                ["Summarize attached document", "Get the core points clearly and concisely"],
+                ["Explain key concepts simply", "Break down difficult topics with examples"],
+                ["Generate 5 exam questions", "Test your understanding from the document"],
+                ["Compare the main ideas", "Create a clear Markdown comparison table"],
+            ]
+            : [
+                ["Explain photosynthesis in detail", "Ask anything in English, Kannada, Hindi, or more"],
+                ["Write a Python script for me", "Clean code with explanations and Copy button"],
+                ["Compare SQL and NoSQL databases", "Structured side-by-side comparison table"],
+                ["Build a 3-day exam study plan", "Practical daily schedule with active recall"],
+            ];
+
+        const wrap = document.createElement("div");
+        wrap.className = "welcome";
+        wrap.innerHTML = `
+            <div class="welcome-spark" aria-hidden="true">✦</div>
+            <h1>${escapeHtml(greeting)}</h1>
+            <p>${documents.length
+                ? "Ask questions about your attached documents (with RAG citations) — or chat freely about anything."
+                : "Ask anything like Gemini, or click ＋ to upload a document and ask questions with RAG."}</p>
+            <div class="prompt-grid"></div>
+        `;
+        const grid = wrap.querySelector(".prompt-grid");
+        cards.forEach(([title, sub]) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "prompt-card";
+            btn.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(sub)}</small>`;
+            btn.addEventListener("click", () => {
+                inputEl.value = title;
+                autoResize();
+                send();
+            });
+            grid.append(btn);
+        });
+        messagesEl.append(wrap);
+    }
+
+    function buildMessageEl(msg, index) {
+        const row = document.createElement("div");
+        row.className = `msg ${msg.role}`;
+
+        if (msg.role === "user") {
+            const bubble = document.createElement("div");
+            bubble.className = "user-bubble";
+            bubble.textContent = msg.content;
+            row.append(bubble);
+            return row;
+        }
+
+        const avatar = document.createElement("div");
+        avatar.className = "ai-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.textContent = "✦";
+
+        const body = document.createElement("div");
+        body.className = "ai-body";
+
+        const md = document.createElement("div");
+        md.className = "md";
+        md.innerHTML = renderMarkdown(msg.content);
+        md.querySelectorAll(".code-copy").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const code = btn.closest(".code-block")?.querySelector("code")?.textContent || "";
+                try {
+                    await navigator.clipboard.writeText(code);
+                    btn.textContent = "Copied ✓";
+                    setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+                } catch {}
+            });
+        });
+        body.append(md);
+
+        if (Array.isArray(msg.sources) && msg.sources.length) {
+            const sbar = document.createElement("div");
+            sbar.className = "sources-bar";
+            const lbl = document.createElement("span");
+            lbl.className = "sources-label";
+            lbl.textContent = `RAG Sources (${msg.retrieved_chunks || msg.sources.length}):`;
+            sbar.append(lbl);
+            msg.sources.forEach(s => {
+                const pill = document.createElement("span");
+                pill.className = "source-pill";
+                pill.textContent = s;
+                sbar.append(pill);
+            });
+            body.append(sbar);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(msg.content);
+                copyBtn.textContent = "Copied ✓";
+                setTimeout(() => { copyBtn.textContent = "Copy"; }, 1300);
+            } catch {}
+        });
+        actions.append(copyBtn);
+
+        if ("speechSynthesis" in window) {
+            const speakBtn = document.createElement("button");
+            speakBtn.type = "button";
+            speakBtn.textContent = "Listen";
+            speakBtn.addEventListener("click", () => {
+                window.speechSynthesis.cancel();
+                const plain = md.innerText || msg.content;
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance(plain));
+            });
+            actions.append(speakBtn);
+        }
+
+        if (index === conversation.length - 1) {
+            const regenBtn = document.createElement("button");
+            regenBtn.type = "button";
+            regenBtn.textContent = "Regenerate";
+            regenBtn.addEventListener("click", regenerate);
+            actions.append(regenBtn);
+        }
+
+        body.append(actions);
+        row.append(avatar, body);
+        return row;
+    }
+
+    function typingEl(label) {
+        const row = document.createElement("div");
+        row.className = "msg assistant";
+        row.innerHTML = `
+            <div class="ai-avatar thinking" aria-hidden="true">✦</div>
+            <div class="ai-body">
+                <div class="typing-dots"><span></span><span></span><span></span><small>${escapeHtml(label)}</small></div>
+            </div>
+        `;
+        return row;
+    }
+
+    function scrollBottom() {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function render() {
+        messagesEl.innerHTML = "";
+        if (!conversation.length) {
+            renderWelcome();
+        } else {
+            conversation.forEach((m, i) => messagesEl.append(buildMessageEl(m, i)));
+            scrollBottom();
+        }
+    }
+
+    function showNotice(text) {
+        messagesEl.querySelector(".welcome")?.remove();
+        const n = document.createElement("div");
+        n.className = "notice";
+        n.textContent = text;
+        messagesEl.append(n);
+        scrollBottom();
+    }
+
+    async function fetchReply(pending) {
+        const data = await api("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                messages: conversation.slice(-20),
+                conversation_id: conversationId,
+                mode,
+                preferences: {
+                    language: "English",
+                    detail: answerStyle === "summary" ? "concise" : "balanced",
+                    rag_citations: "true",
+                    answer_mode: answerStyle
+                }
+            })
+        });
+        pending?.remove();
+        conversationId = data.conversation_id;
+        conversation.push({
+            role: "assistant",
+            content: data.answer || "",
+            sources: data.sources || [],
+            rag_used: Boolean(data.rag_used),
+            retrieved_chunks: data.retrieved_chunks || 0
+        });
+        conversation = conversation.slice(-40);
+        render();
+        loadHistory();
+    }
+
+    async function send() {
+        if (sending) return;
+        const text = inputEl.value.trim();
+        if (!text) return;
+
+        if (mode === "document" && !documents.length) {
+            conversation.push({ role: "user", content: text });
+            conversation.push({
+                role: "assistant",
+                content: "You're in **Doc Only** mode with no document attached. Switch to **Smart Chat** to ask general questions, or click **＋** below to attach a document.",
+                sources: []
+            });
+            inputEl.value = "";
+            autoResize();
+            render();
+            return;
+        }
+
+        sending = true;
+        sendBtn.disabled = true;
+        conversation.push({ role: "user", content: text });
+        inputEl.value = "";
+        autoResize();
+        render();
+
+        const pending = typingEl(documents.length ? "Thinking & searching documents..." : "Thinking...");
+        messagesEl.append(pending);
+        scrollBottom();
+
+        try {
+            await fetchReply(pending);
+        } catch (err) {
+            pending.remove();
+            conversation.push({
+                role: "assistant",
+                content: `Sorry, something went wrong: ${err.message}`,
+                sources: []
+            });
+            render();
+        } finally {
+            sending = false;
+            sendBtn.disabled = false;
+            inputEl.focus();
+        }
+    }
+
+    async function regenerate() {
+        if (sending || conversation.length < 2) return;
+        if (conversation[conversation.length - 1].role === "assistant") conversation.pop();
+        sending = true;
+        sendBtn.disabled = true;
+        render();
+        const pending = typingEl("Regenerating...");
+        messagesEl.append(pending);
+        scrollBottom();
+        try {
+            await fetchReply(pending);
+        } catch (err) {
+            pending.remove();
+            conversation.push({ role: "assistant", content: `Could not regenerate: ${err.message}`, sources: [] });
+            render();
+        } finally {
+            sending = false;
+            sendBtn.disabled = false;
+        }
+    }
+
+    function renderDocuments() {
+        docListEl.innerHTML = "";
+        attachedChipsEl.innerHTML = "";
+        if (!documents.length) {
+            docListEl.innerHTML = '<div class="empty-muted">No documents attached</div>';
+            attachedChipsEl.classList.add("hidden");
+        } else {
+            attachedChipsEl.classList.remove("hidden");
+            documents.forEach(d => {
+                const metaText = d.rag_indexed
+                    ? `RAG indexed · ${d.embedded_count || d.chunk_count} chunks`
+                    : `${d.chunk_count || 0} chunks (keyword)`;
+
+                const row = document.createElement("div");
+                row.className = "doc-row";
+                row.innerHTML = `<div class="doc-row-meta"><strong title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</strong><small class="${d.rag_indexed ? "is-indexed" : ""}">${escapeHtml(metaText)}</small></div>`;
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.textContent = "×";
+                rm.title = `Detach ${d.name}`;
+                rm.addEventListener("click", () => detachDoc(d.id));
+                row.append(rm);
+                docListEl.append(row);
+
+                const chip = document.createElement("span");
+                chip.className = "doc-chip";
+                const nm = document.createElement("span");
+                nm.className = "doc-chip-name";
+                nm.textContent = d.name;
+                nm.title = `${d.name} (${metaText})`;
+                const x = document.createElement("button");
+                x.type = "button";
+                x.textContent = "×";
+                x.addEventListener("click", () => detachDoc(d.id));
+                chip.append("📄 ", nm, x);
+                attachedChipsEl.append(chip);
+            });
+        }
+        updateStatus();
+    }
+
+    async function detachDoc(id) {
+        try {
+            const data = await api(`/api/chat/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+            documents = data.documents || [];
+            renderDocuments();
+            if (!conversation.length) render();
+        } catch (err) {
+            showNotice(`Could not remove document: ${err.message}`);
+        }
+    }
+
+    async function uploadFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const bad = files.find(f => {
+            const ext = f.name.includes(".") ? f.name.split(".").pop().toLowerCase() : "";
+            return !ALLOWED_EXT.has(ext) || f.size > MAX_UPLOAD_BYTES;
+        });
+        if (bad) {
+            const ext = bad.name.includes(".") ? bad.name.split(".").pop().toLowerCase() : "unknown";
+            showNotice(!ALLOWED_EXT.has(ext)
+                ? `Unsupported file: ${bad.name}. Supported: PDF, DOCX, PPTX, XLSX, XLS, TXT, CSV, MD, JSON.`
+                : `${bad.name} is larger than 25 MB.`);
+            return;
+        }
+        const form = new FormData();
+        files.forEach(f => form.append("documents", f));
+        statusSubtitle.textContent = "Extracting & indexing with RAG...";
+        showNotice(`Uploading & indexing ${files.map(f => f.name).join(", ")}...`);
+        try {
+            const data = await api("/api/chat/documents", { method: "POST", body: form });
+            documents = data.documents || [];
+            renderDocuments();
+            refreshRagBadge();
+            const uploaded = data.uploaded || [];
+            const chunks = uploaded.reduce((s, u) => s + (u.chunk_count || 0), 0);
+            showNotice(`Ready! ${uploaded.map(u => u.name).join(", ")} attached (${chunks} chunks indexed for RAG).`);
+            inputEl.focus();
+        } catch (err) {
+            showNotice(`Upload failed: ${err.message}`);
+            updateStatus();
+        }
+    }
+
+    async function refreshRagBadge() {
+        try {
+            const data = await api("/api/rag/status");
+            const r = data.rag || {};
+            ragBadge.innerHTML = `<i></i> RAG · ${r.embedded_chunk_count || 0}/${r.chunk_count || 0} chunks indexed`;
+        } catch {}
+    }
+
+    function renderHistory() {
+        const q = (historySearchEl.value || "").trim().toLowerCase();
+        const filtered = q
+            ? allConversations.filter(c => (c.title || "").toLowerCase().includes(q))
+            : allConversations;
+        historyListEl.innerHTML = "";
+        if (!filtered.length) {
+            historyListEl.innerHTML = `<div class="empty-muted">${q ? "No matching chats" : "No chats yet"}</div>`;
+            return;
+        }
+        filtered.forEach(c => {
+            const row = document.createElement("div");
+            row.className = `history-item ${c.id === conversationId ? "active" : ""}`;
+            const open = document.createElement("button");
+            open.type = "button";
+            open.className = "history-open";
+            open.textContent = c.title || "Conversation";
+            open.title = c.title || "Conversation";
+            open.addEventListener("click", async () => {
+                try {
+                    const data = await api(`/api/conversations/${encodeURIComponent(c.id)}`);
+                    conversation = (data.messages || []).map(m => ({ role: m.role, content: m.content, sources: [] }));
+                    conversationId = c.id;
+                    render();
+                    renderHistory();
+                    if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+                } catch (err) {
+                    showNotice(err.message);
+                }
+            });
+            const del = document.createElement("button");
+            del.type = "button";
+            del.className = "history-del";
+            del.textContent = "×";
+            del.title = "Delete chat";
+            del.addEventListener("click", async e => {
+                e.stopPropagation();
+                try {
+                    await api(`/api/conversations/${encodeURIComponent(c.id)}`, { method: "DELETE" });
+                    allConversations = allConversations.filter(item => item.id !== c.id);
+                    if (conversationId === c.id) {
+                        conversation = [];
+                        conversationId = null;
+                        render();
+                    }
+                    renderHistory();
+                } catch (err) {
+                    showNotice(err.message);
+                }
+            });
+            row.append(open, del);
+            historyListEl.append(row);
+        });
+    }
+
+    async function loadHistory() {
+        try {
+            const data = await api("/api/conversations");
+            allConversations = data.conversations || [];
+            renderHistory();
+        } catch {}
+    }
+
+    async function openLibrary() {
+        libraryModal.classList.remove("hidden");
+        libraryList.innerHTML = '<div class="empty-muted">Loading your documents...</div>';
+        try {
+            const data = await api("/api/chat/library");
+            const items = data.documents || [];
+            libraryList.innerHTML = "";
+            if (!items.length) {
+                libraryList.innerHTML = '<div class="empty-muted">No uploaded documents yet.</div>';
+                return;
+            }
+            items.forEach(doc => {
+                const row = document.createElement("div");
+                row.className = "lib-row";
+                row.innerHTML = `<div class="lib-row-meta"><strong title="${escapeHtml(doc.name)}">${escapeHtml(doc.name)}</strong><small>${doc.rag_indexed ? `RAG indexed · ${doc.embedded_count}/${doc.chunk_count} chunks` : `${doc.chunk_count} chunks · not embedded`}</small></div>`;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = doc.selected ? "is-attached" : "";
+                btn.textContent = doc.selected ? "Attached ✓" : "Attach";
+                btn.disabled = Boolean(doc.selected);
+                btn.addEventListener("click", async () => {
+                    btn.disabled = true;
+                    btn.textContent = "Attaching...";
+                    try {
+                        const res = await api("/api/chat/documents/attach", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ document_id: doc.id })
+                        });
+                        documents = res.documents || [];
+                        renderDocuments();
+                        if (!conversation.length) render();
+                        libraryModal.classList.add("hidden");
+                        inputEl.focus();
+                    } catch (err) {
+                        btn.disabled = false;
+                        btn.textContent = "Retry";
+                        showNotice(err.message);
+                    }
+                });
+                row.append(btn);
+                libraryList.append(row);
+            });
+        } catch (err) {
+            libraryList.innerHTML = `<div class="empty-muted">${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    async function exportChat(format) {
+        if (!conversation.length) {
+            showNotice("Start a conversation first before exporting.");
+            return;
+        }
+        try {
+            const res = await fetch("/api/chat/export", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ format, messages: conversation })
+            });
+            if (!res.ok) throw new Error("Export failed.");
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `summarix-chat.${format}`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            showNotice(err.message);
+        }
+    }
+
+    // Bind events
+    $("toggleSidebar").addEventListener("click", () => appShell.classList.toggle("sidebar-collapsed"));
+    $("closeSidebar").addEventListener("click", () => appShell.classList.add("sidebar-collapsed"));
+    $("sidebarScrim").addEventListener("click", () => appShell.classList.add("sidebar-collapsed"));
+
+    $("newChatBtn").addEventListener("click", () => {
+        conversation = [];
+        conversationId = null;
+        render();
+        renderHistory();
+        inputEl.focus();
+        if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+    });
+
+    historySearchEl.addEventListener("input", renderHistory);
+
+    document.querySelectorAll("[data-mode]").forEach(btn => {
+        btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+
+    document.querySelectorAll("[data-style]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            answerStyle = btn.dataset.style;
+            document.querySelectorAll("[data-style]").forEach(b => b.classList.toggle("active", b === btn));
+            inputEl.focus();
+        });
+    });
+
+    attachBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        const open = !attachMenu.classList.toggle("hidden");
+        attachBtn.setAttribute("aria-expanded", String(open));
+    });
+    $("attachUploadBtn").addEventListener("click", () => {
+        attachMenu.classList.add("hidden");
+        attachBtn.setAttribute("aria-expanded", "false");
+        chatFiles.click();
+    });
+    $("attachLibraryBtn").addEventListener("click", () => {
+        attachMenu.classList.add("hidden");
+        attachBtn.setAttribute("aria-expanded", "false");
+        openLibrary();
+    });
+    $("openLibraryBtn").addEventListener("click", openLibrary);
+    $("closeLibrary").addEventListener("click", () => libraryModal.classList.add("hidden"));
+    libraryModal.addEventListener("click", e => { if (e.target === libraryModal) libraryModal.classList.add("hidden"); });
+
+    exportBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        exportMenu.classList.toggle("hidden");
+    });
+    exportMenu.querySelectorAll("[data-export]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            exportMenu.classList.add("hidden");
+            exportChat(btn.dataset.export);
+        });
+    });
+
+    document.addEventListener("click", e => {
+        if (!attachMenu.contains(e.target) && !attachBtn.contains(e.target)) {
+            attachMenu.classList.add("hidden");
+            attachBtn.setAttribute("aria-expanded", "false");
+        }
+        if (!exportMenu.contains(e.target) && !exportBtn.contains(e.target)) {
+            exportMenu.classList.add("hidden");
+        }
+    });
+
+    document.addEventListener("keydown", e => {
+        if (e.key === "Escape") libraryModal.classList.add("hidden");
+    });
+
+    chatFiles.addEventListener("change", async e => {
+        await uploadFiles(e.target.files);
+        e.target.value = "";
+    });
+
+    let dragDepth = 0;
+    document.addEventListener("dragenter", e => {
+        if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth++;
+        dropOverlay.classList.remove("hidden");
+    });
+    document.addEventListener("dragover", e => {
+        if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+        e.preventDefault();
+    });
+    document.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropOverlay.classList.add("hidden");
+    });
+    document.addEventListener("drop", async e => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.add("hidden");
+        if (e.dataTransfer?.files?.length) await uploadFiles(e.dataTransfer.files);
+    });
+
+    sendBtn.addEventListener("click", send);
+    inputEl.addEventListener("input", autoResize);
+    inputEl.addEventListener("keydown", e => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            send();
+        }
+    });
+
+    // Init
+    renderDocuments();
+    render();
+    loadHistory();
+})();
+</script>
+</body>
+</html>

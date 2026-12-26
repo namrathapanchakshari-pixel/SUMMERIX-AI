@@ -1,4 +1,4 @@
-﻿"""
+"""
 SUMMARIX AI - Document AI engine (optimized for speed)
 
 Speed improvements over the original:
@@ -41,20 +41,29 @@ MODEL_NAME = (
 )
 
 DEFAULT_FALLBACK_MODEL = (
-    "gemini-3.5-flash-lite"
-    if MODEL_NAME.lower() == "gemini-3.8-flash"
-    else "gemini-3.8-flash"
+    "gemini-3.1-flash-lite"
+    if MODEL_NAME.lower() != "gemini-3.1-flash-lite"
+    else "gemini-3.5-flash-lite"
 )
 FALLBACK_MODEL_NAME = os.getenv(
     "GEMINI_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL
 ).strip() or DEFAULT_FALLBACK_MODEL
+
+EXTRA_FALLBACK_MODELS = [
+    item.strip()
+    for item in os.getenv(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.5-flash",
+    ).split(",")
+    if item.strip()
+]
 
 def _int_env(name, default, low, high):
     try:
         return max(low, min(int(os.getenv(name, str(default))), high))
     except (TypeError, ValueError):
         return default
-MAX_RETRIES = _int_env("GEMINI_MAX_RETRIES", 0, 0, 3)
+MAX_RETRIES = _int_env("GEMINI_MAX_RETRIES", 1, 0, 3)
 TIMEOUT_SECONDS = _int_env("GEMINI_TIMEOUT_SECONDS", 20, 5, 120)
 MAX_DOCUMENT_CHARS = _int_env("MAX_DOCUMENT_CHARS", 100000, 8000, 250000)
 # Max characters actually sent to Gemini per request (speed vs. coverage).
@@ -191,7 +200,7 @@ def _build_config(token_limit, model_name=None):
     return types.GenerateContentConfig(**kwargs)
 
 
-def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None):
+def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None, preserve_markdown=False):
     """Generate a response with the configured Gemini model."""
 
     prompt = str(prompt or "").strip()
@@ -203,9 +212,10 @@ def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None):
     except (TypeError, ValueError):
         token_limit = 1200
 
-    models = [MODEL_NAME]
-    if FALLBACK_MODEL_NAME and FALLBACK_MODEL_NAME not in models:
-        models.append(FALLBACK_MODEL_NAME)
+    models = []
+    for candidate in [MODEL_NAME, *EXTRA_FALLBACK_MODELS, FALLBACK_MODEL_NAME]:
+        if candidate and candidate not in models:
+            models.append(candidate)
 
     errors = []
     request_client = client
@@ -228,9 +238,8 @@ def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None):
                     contents=prompt,
                     config=config,
                 )
-                answer = normalize_markdown_bullets(
-                    str(getattr(response, "text", "") or "").strip()
-                )
+                raw_text = str(getattr(response, "text", "") or "").strip()
+                answer = raw_text if preserve_markdown else normalize_markdown_bullets(raw_text)
                 if answer:
                     if model_index:
                         print(
@@ -258,18 +267,17 @@ def ask_gemini(prompt, max_output_tokens=1200, timeout_seconds=None):
                 if not temporary:
                     break
                 if attempt < MAX_RETRIES:
-                    time.sleep(min(1 + random.uniform(0.2, 0.8), 3))
+                    time.sleep(min(0.7 + random.uniform(0.2, 0.6), 1.5))
+
+    if errors and all(_is_temporary_error(error) for _, error in errors):
+        raise RuntimeError(
+            "Gemini is temporarily busy (high demand spike on Google's servers). "
+            "I automatically tried the backup models, so please wait a few seconds and click Regenerate."
+        ) from errors[-1][1]
 
     attempted = "; ".join(
         f"{model}: {str(error)[:240]}" for model, error in errors
     )
-    if errors and all(_is_temporary_error(error) for _, error in errors):
-        raise RuntimeError(
-            "Gemini could not respond using the configured model or its "
-            f"fallback. Check the API key's quota and model limits. Details: "
-            f"{attempted}"
-        ) from errors[-1][1]
-
     raise RuntimeError(
         f"Gemini request failed. Details: {attempted or 'No response received.'}"
     ) from (errors[-1][1] if errors else None)

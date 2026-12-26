@@ -45,7 +45,7 @@ from rag_engine import retrieve_hybrid_chunks, retrieve_relevant_chunks
 # SETTINGS
 # ============================================================
 
-CHAT_MAX_TOKENS = 900
+CHAT_MAX_TOKENS = 1800
 COPILOT_TIMEOUT_SECONDS = min(TIMEOUT_SECONDS, 25)
 
 STUDY_MAX_TOKENS = {
@@ -99,11 +99,12 @@ def relevant_context(
     documents,
     limit=DOCUMENT_CONTEXT_LIMIT,
     allow_fallback=True,
+    minimum_similarity=0.20,
 ):
 
     question = _clean_text(question)
 
-    if not question:
+    if not question or not documents:
         return []
 
     try:
@@ -111,7 +112,7 @@ def relevant_context(
             question,
             documents,
             limit=limit,
-            minimum_similarity=0.20,
+            minimum_similarity=minimum_similarity,
         )
         if semantic_chunks:
             return semantic_chunks
@@ -170,6 +171,7 @@ def _source_block(
     documents,
     limit=DOCUMENT_CONTEXT_LIMIT,
     allow_fallback=True,
+    minimum_similarity=0.20,
 ):
 
     chunks = relevant_context(
@@ -177,6 +179,7 @@ def _source_block(
         documents,
         limit=limit,
         allow_fallback=allow_fallback,
+        minimum_similarity=minimum_similarity,
     )
 
     if not chunks:
@@ -274,6 +277,20 @@ def _latest_user_message(messages):
 # CHAT PROMPT
 # ============================================================
 
+def _is_casual_message(text):
+    cleaned = re.sub(r"[^a-z0-9\s]", "", _clean_text(text).lower()).strip()
+    if not cleaned:
+        return False
+    casual_phrases = {
+        "hi", "hii", "hiii", "hey", "heyy", "hello", "hola", "namaste",
+        "good morning", "good afternoon", "good evening", "good night",
+        "how are you", "whats up", "what is up", "sup", "yo",
+        "thanks", "thank you", "thx", "ok", "okay", "bye", "goodbye",
+        "who are you", "what can you do", "help",
+    }
+    return cleaned in casual_phrases
+
+
 def _build_chat_prompt(
     messages,
     mode,
@@ -310,6 +327,17 @@ def _build_chat_prompt(
             "Answer primarily using the supplied document "
             "excerpts. Never invent document information. "
             "If information is unavailable, clearly say so."
+        )
+
+    elif mode == "auto":
+
+        mode_rule = (
+            "Act like Gemini: answer greetings, casual messages, coding requests, "
+            "science/math questions, translations, and any general question naturally, "
+            "accurately, and completely. If relevant document excerpts are supplied below, "
+            "prioritize them and cite their sources. If the supplied excerpts are unrelated "
+            "to the user's question, IGNORE those excerpts completely, do NOT mention or cite "
+            "them, and answer the user's question directly using your own knowledge."
         )
 
     elif mode == "study":
@@ -353,20 +381,14 @@ def _build_chat_prompt(
     history = _build_history(messages)
 
     return f"""
-You are SUMMARIX AI, an intelligent document and learning assistant.
+You are SUMMARIX AI, a helpful, clear, conversational AI assistant inspired by Gemini.
 
-Explain ideas at an intermediate level: assume the user knows basic terms,
-then explain the reasoning and important connections clearly. Define specialist
-terms briefly, include a short example when it helps, and avoid both one-line
-answers and textbook-length lectures unless the user asks for either.
-
-INSTRUCTIONS:
-1. Understand the latest user question.
-2. Maintain conversation context.
-3. Avoid unnecessary repetition.
-4. Use paragraphs by default; for requested lists, start each item with •, never *.
-5. Never invent document information.
-6. Never claim to read unavailable documents.
+Style & Formatting:
+- Respond naturally, directly, and helpfully like a great modern AI assistant.
+- Use clean Markdown when it improves readability: **bold** key terms, short headings (###), bullet lists (`- `), numbered lists, tables for comparisons, and fenced code blocks (```lang) for code.
+- For casual greetings or simple questions, respond warmly and concisely without over-formatting.
+- Maintain conversation context across turns and avoid repeating yourself.
+- Never invent document facts or claim to have read documents that were not supplied.
 
 LANGUAGE: {language}
 
@@ -423,8 +445,8 @@ def chat_reply(
     if mode == "query":
         mode = "document"
 
-    if mode not in ("general", "document", "study"):
-        mode = "general"
+    if mode not in ("auto", "general", "document", "study"):
+        mode = "auto"
 
     try:
         rag_limit = max(1, min(int((preferences or {}).get("rag_top_k", DOCUMENT_CONTEXT_LIMIT)), 8))
@@ -433,12 +455,20 @@ def chat_reply(
 
     rag_fallback = str((preferences or {}).get("rag_fallback", "true")).lower() == "true"
 
-    context, sources = _source_block(
-        latest,
-        documents or [],
-        limit=rag_limit,
-        allow_fallback=rag_fallback,
+    # Skip RAG retrieval for pure greetings/casual messages so they reply fast & naturally.
+    should_retrieve = bool(documents) and not (
+        mode in ("auto", "general") and _is_casual_message(latest)
     )
+    if should_retrieve:
+        context, sources = _source_block(
+            latest,
+            documents or [],
+            limit=rag_limit,
+            allow_fallback=rag_fallback,
+            minimum_similarity=0.45 if mode in ("auto", "general") else 0.20,
+        )
+    else:
+        context, sources = "", []
 
     if mode == "document" and documents and not context:
         return (
@@ -460,6 +490,7 @@ def chat_reply(
                 prompt,
                 max_output_tokens=CHAT_MAX_TOKENS,
                 timeout_seconds=COPILOT_TIMEOUT_SECONDS,
+                preserve_markdown=True,
             )
         )
     except Exception as error:
@@ -484,7 +515,7 @@ def chat_reply(
             "Gemini returned an empty response. Please try again."
         )
 
-    return normalize_markdown_bullets(answer), sources
+    return answer, sources
 
 
 # ============================================================

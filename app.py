@@ -87,6 +87,7 @@ if not app.secret_key:
     )
     app.secret_key = "development-only-change-this-secret-key"
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = (
@@ -694,7 +695,22 @@ def workspace():
         active_tool=active_tool,
         custom_query=custom_query,
         result_id=result_id,
+        username=session.get("username", ""),
     )
+
+
+@app.route("/chat")
+@login_required
+def chat_page():
+    user_id = session["user_id"]
+    response = app.make_response(render_template(
+        "chat.html",
+        username=session.get("username", ""),
+        rag_stats=get_rag_stats(user_id),
+        initial_documents=_serialize_chat_documents(selected_chat_documents()),
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 # =========================================================
 # DOCUMENT AND RESULT QUESTIONS
 # =========================================================
@@ -815,19 +831,35 @@ def result_question():
 # =========================================================
 # CHAT DOCUMENTS
 # =========================================================
+def _serialize_chat_documents(items):
+    payload = []
+    for item in items:
+        chunks = item.get("chunks") or []
+        embedded_count = sum(1 for chunk in chunks if chunk.get("embedding"))
+        payload.append({
+            "id": str(item["id"]),
+            "name": item.get("name", "Document"),
+            "chunk_count": len(chunks),
+            "embedded_count": embedded_count,
+            "rag_indexed": embedded_count > 0,
+        })
+    return payload
+
+
 @app.route("/api/chat/documents", methods=["GET", "POST", "DELETE"])
 @login_required
 def chat_documents():
     if request.method == "DELETE":
         session["chat_document_ids"] = []
-        return jsonify(success=True)
+        return jsonify(success=True, documents=[])
     if request.method == "POST":
         uploaded_paths = []
+        uploaded_results = []
         try:
             uploaded_files = request.files.getlist("documents")
             if not uploaded_files:
                 raise ValueError("Choose one or more supported documents.")
-            document_ids = list(session.get("chat_document_ids", []))
+            document_ids = [str(item) for item in session.get("chat_document_ids", [])]
             for uploaded_file in uploaded_files[:5]:
                 filename = secure_filename(uploaded_file.filename or "")
                 if not filename or not allowed_file(filename):
@@ -842,7 +874,7 @@ def chat_documents():
                 extracted_document = extract_document(file_path)
                 try:
                     indexed_chunks = embed_document_chunks(
-                        extracted_document["name"],
+                        filename,
                         extracted_document["chunks"],
                     )
                 except Exception as embedding_error:
@@ -884,45 +916,106 @@ def chat_documents():
                             now,
                         ),
                     )
-                DOCUMENTS[document_id] = {
+                doc_entry = {
                     "id": document_id,
                     "path": file_path,
-                    "name": extracted_document["name"],
+                    "name": filename,
                     "text": extracted_document["text"],
                     "chunks": indexed_chunks,
                 }
-                document_ids.append(document_id)
+                DOCUMENTS[document_id] = doc_entry
+                if document_id not in document_ids:
+                    document_ids.append(document_id)
+                uploaded_results.extend(_serialize_chat_documents([doc_entry]))
             session["chat_document_ids"] = document_ids[-5:]
             return jsonify(
                 success=True,
-                documents=[
-                    {"id": item["id"], "name": item.get("name", "Document")}
-                    for item in selected_chat_documents()
-                ],
+                uploaded=uploaded_results,
+                documents=_serialize_chat_documents(selected_chat_documents()),
             )
         except Exception as exception:
             app.logger.exception("Chat document upload failed")
-            for path in uploaded_paths:
-                # Files already registered in memory are retained.
-                # Do not delete files that may have been saved to history.
-                pass
             return jsonify(success=False, error=str(exception)), 400
     return jsonify(
         success=True,
-        documents=[
-            {"id": item["id"], "name": item.get("name", "Document")}
-            for item in selected_chat_documents()
-        ],
+        documents=_serialize_chat_documents(selected_chat_documents()),
     )
+
+
+@app.route("/api/chat/library", methods=["GET"])
+@login_required
+def chat_document_library():
+    user_id = session["user_id"]
+    with get_database() as connection:
+        rows = connection.execute(
+            """
+            SELECT documents.id, documents.filename, documents.uploaded_at,
+                   COUNT(document_chunks.id) AS chunk_count,
+                   SUM(CASE WHEN document_chunks.embedding_json IS NOT NULL THEN 1 ELSE 0 END) AS embedded_count
+            FROM documents
+            LEFT JOIN document_chunks
+              ON document_chunks.document_id = documents.id
+             AND document_chunks.user_id = documents.user_id
+            WHERE documents.user_id = ?
+            GROUP BY documents.id, documents.filename, documents.uploaded_at
+            ORDER BY documents.id DESC
+            LIMIT 30
+            """,
+            (user_id,),
+        ).fetchall()
+    selected_ids = {str(item) for item in session.get("chat_document_ids", [])}
+    items = []
+    for row in rows:
+        chunk_count = int(row["chunk_count"] or 0)
+        embedded_count = int(row["embedded_count"] or 0)
+        items.append({
+            "id": str(row["id"]),
+            "name": row["filename"],
+            "uploaded_at": row["uploaded_at"],
+            "chunk_count": chunk_count,
+            "embedded_count": embedded_count,
+            "rag_indexed": embedded_count > 0,
+            "selected": str(row["id"]) in selected_ids,
+        })
+    return jsonify(success=True, documents=items)
+
+
+@app.route("/api/chat/documents/attach", methods=["POST"])
+@login_required
+def attach_chat_document():
+    data = request.get_json(silent=True) or {}
+    document_id = str(data.get("document_id", "")).strip()
+    if not document_id.isdigit():
+        return jsonify(success=False, error="Invalid document ID."), 400
+    with get_database() as connection:
+        row = connection.execute(
+            "SELECT id, filename FROM documents WHERE id = ? AND user_id = ?",
+            (int(document_id), session["user_id"]),
+        ).fetchone()
+    if not row:
+        return jsonify(success=False, error="Document not found."), 404
+    document_ids = [str(item) for item in session.get("chat_document_ids", [])]
+    if document_id not in document_ids:
+        document_ids.append(document_id)
+    session["chat_document_ids"] = document_ids[-5:]
+    return jsonify(
+        success=True,
+        documents=_serialize_chat_documents(selected_chat_documents()),
+    )
+
+
 @app.route("/api/chat/documents/<document_id>", methods=["DELETE"])
 @login_required
 def remove_chat_document(document_id):
     session["chat_document_ids"] = [
-        item
+        str(item)
         for item in session.get("chat_document_ids", [])
-        if item != document_id
+        if str(item) != str(document_id)
     ]
-    return jsonify(success=True)
+    return jsonify(
+        success=True,
+        documents=_serialize_chat_documents(selected_chat_documents()),
+    )
 
 
 @app.route("/api/rag/status")
@@ -1050,7 +1143,7 @@ def chat():
             data.get("conversation_id"), user_text
         )
         selected_documents = selected_chat_documents()
-        requested_mode = str(data.get("mode", "general")).lower()
+        requested_mode = str(data.get("mode", "auto")).lower()
         if requested_mode in ("document", "query") and not selected_documents:
             answer = "No document is selected for RAG. Add a document first, then ask your question."
             save_message(conversation_id, "user", user_text)
@@ -1068,14 +1161,15 @@ def chat():
         chat_preferences.setdefault("rag_top_k", account_settings["rag_top_k"])
         chat_preferences.setdefault("rag_citations", account_settings["rag_citations"])
         chat_preferences.setdefault("rag_fallback", account_settings["rag_fallback"])
+        docs_for_chat = (
+            selected_documents
+            if requested_mode in ("auto", "document", "query")
+            else []
+        )
         answer, sources = chat_reply(
             messages=messages,
-            mode=data.get("mode", "general"),
-            documents=(
-                selected_documents
-                if str(data.get("mode", "general")).lower() in ("document", "query")
-                else []
-            ),
+            mode=requested_mode,
+            documents=docs_for_chat,
             preferences=chat_preferences,
         )
         save_message(conversation_id, "user", user_text)
@@ -1085,7 +1179,7 @@ def chat():
             conversation_id=conversation_id,
             answer=answer,
             sources=sources,
-            rag_used=bool(selected_documents and sources),
+            rag_used=bool(docs_for_chat and sources),
             retrieved_chunks=len(sources),
         )
     except Exception as exception:
@@ -1786,6 +1880,8 @@ matchMedia("(prefers-color-scheme: light)").addEventListener?.("change",sync);
             idx = body.lower().rfind("</head>")
             body = body[:idx] + injection + body[idx:]
             response.set_data(body)
+        if request.path in ("/workspace", "/chat"):
+            response.headers["Cache-Control"] = "no-store"
     except Exception:
         app.logger.exception("Could not apply saved user preferences")
     return response

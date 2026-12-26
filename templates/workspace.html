@@ -10,7 +10,7 @@
 
     <title>SUMMARIX AI | Study Workspace</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261219-document-link') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261226-gemini-chat') }}">
 
     <style>
 
@@ -154,7 +154,7 @@
 
     <div class="header-actions">
 
-        <button class="open-chat" id="openChat" type="button">✦ Open AI Copilot</button>
+        <a class="open-chat" id="openChat" href="{{ url_for('chat_page') }}" style="display:inline-flex;align-items:center;text-decoration:none;">✦ Open AI Chat</a>
 
         <div class="profile-menu-wrap" id="profileMenuWrap">
 
@@ -444,74 +444,8 @@
 
 
 
-<button class="chat-fab" id="chatFab" aria-label="Open SUMMARIX AI Copilot" type="button"><span>✦</span><b>AI Copilot</b></button>
+<a class="chat-fab" id="chatFab" href="{{ url_for('chat_page') }}" aria-label="Open SUMMARIX AI Chat" style="text-decoration:none;"><span>✦</span><b>AI Chat</b></a>
 
-
-
-<aside class="copilot hidden" id="copilot">
-
-    <div class="copilot-header">
-
-        <div class="bot-mark">✦</div>
-
-        <div><strong>SUMMARIX AI Copilot</strong><small><i></i> Ready to help</small></div>
-
-        <button id="closeChat" aria-label="Close chat" type="button">×</button>
-
-    </div>
-
-    <div class="copilot-layout">
-
-        <aside class="chat-sidebar">
-            <div class="sidebar-title">DOCUMENTS</div>
-
-            <label class="add-files" for="chatFiles" id="chatAddDocuments">
-                <span aria-hidden="true">＋</span> Add documents
-                <small>PDF, DOCX, PPTX, spreadsheets, text</small>
-                <input class="chat-file-input" type="file" id="chatFiles" name="documents" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.csv,.md,.json" multiple>
-            </label>
-
-            <div class="doc-list" id="docList"></div>
-
-        </aside>
-
-        <section class="chat-main">
-            <div class="rag-chat-heading">
-                <div class="copilot-mode-tabs" aria-label="Chat mode">
-                    <button type="button" data-chat-mode="general" class="active">Chat</button>
-                    <button type="button" data-chat-mode="document">Document RAG</button>
-                </div>
-                <small id="ragChatDocumentStatus">General chat · no document required</small>
-            </div>
-
-            <div class="rag-answer-modes" aria-label="Answer style">
-                <button type="button" class="active" data-answer-mode="explain">Explain</button>
-                <button type="button" data-answer-mode="summary">Summary</button>
-                <button type="button" data-answer-mode="exam">Exam prep</button>
-            </div>
-
-            <div class="messages" id="messages"></div>
-
-            <div class="chat-composer">
-                <textarea id="chatInput" placeholder="Ask a question about your documents…"></textarea>
-                <div class="chat-actions"><button class="send" id="sendButton" type="button">Ask &#8593;</button></div>
-            </div>
-
-        </section>
-
-    </div>
-
-</aside>
-<script>
-(() => {
-    const panel = document.getElementById("copilot");
-    const input = document.getElementById("chatInput");
-    const show = () => { panel?.classList.remove("hidden"); input?.focus(); };
-    document.getElementById("openChat")?.addEventListener("click", show);
-    document.getElementById("chatFab")?.addEventListener("click", show);
-    document.getElementById("closeChat")?.addEventListener("click", () => panel?.classList.add("hidden"));
-})();
-</script>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -628,7 +562,6 @@ if (workspaceUploadForm) {
             `;
         }
 
-        // Give mobile browsers time to paint the spinner before submitting.
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 HTMLFormElement.prototype.submit.call(workspaceUploadForm);
@@ -653,7 +586,22 @@ if ($("copyResult")) {
     };
 }
 
-// Ask a question about the uploaded document
+function normalizeChatBullets(text) {
+    return String(text || "").split(/\r?\n/).map(line => {
+        line = line.trim();
+        if (line.length >= 2 && (line[0] === "*" || line[0] === "_") && line[line.length - 1] === line[0]) {
+            line = line.slice(1, -1).trim();
+        }
+        const match = line.match(/^(\s*)(?:\*{1,3}|[-+])\s+(.+)$/);
+        return match ? `${match[1]}• ${match[2]}` : line;
+    }).join("\n").replace(/^\*+|\*+$/g, "").trim();
+}
+
+function normalizeDocumentAnswer(text) {
+    return normalizeChatBullets(text);
+}
+
+// Ask a question about the uploaded document in the workspace panel
 if ($("askDocument")) {
     document.querySelectorAll("[data-question]").forEach(button => {
         button.addEventListener("click", () => {
@@ -681,16 +629,13 @@ if ($("askDocument")) {
         try {
             const data = await api("/api/document-question", {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ question: q })
             });
 
-            const retrievalText = data.rag_used
+            status.textContent = data.rag_used
                 ? `Semantic RAG · ${data.retrieved_chunks || 0} sections retrieved`
                 : "Document text used · semantic retrieval unavailable";
-            status.textContent = retrievalText;
 
             if (Array.isArray(data.sources) && data.sources.length) {
                 sources.classList.remove("hidden");
@@ -711,371 +656,7 @@ if ($("askDocument")) {
     };
 }
 
-// Copilot conversation
-let conversation = [];
-let conversationId = null;
-let mode = "general";
-let documents = [];
-let answerMode = "explain";
-
-function setCopilotMode(nextMode) {
-    mode = nextMode === "document" ? "document" : "general";
-    document.querySelectorAll("[data-chat-mode]").forEach(item => {
-        item.classList.toggle("active", item.dataset.chatMode === mode);
-    });
-    const status = $("ragChatDocumentStatus");
-    if (status) {
-        status.textContent = mode === "document"
-            ? (documents.length ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected` : "Add a document to begin")
-            : "General chat · no document required";
-    }
-    $("chatInput").placeholder =
-        mode === "document"
-            ? "Ask about your selected documents…"
-            : "Chat with SUMMARIX AI…";
-}
-
-document.querySelectorAll("[data-chat-mode]").forEach(button => {
-    button.addEventListener("click", () => {
-        setCopilotMode(button.dataset.chatMode);
-    });
-});
-
-setCopilotMode("general");
-
-const preferences = () => ({
-    language: "English",
-    detail: answerMode === "summary" ? "concise" : "balanced",
-    rag_citations: "true",
-    answer_mode: answerMode
-});
-
-document.querySelectorAll("[data-answer-mode]").forEach(button => {
-    button.addEventListener("click", () => {
-        answerMode = button.dataset.answerMode;
-        document.querySelectorAll("[data-answer-mode]").forEach(item => {
-            item.classList.toggle("active", item === button);
-        });
-        $("chatInput").focus();
-    });
-});
-
-// Display a chat message
-function normalizeChatBullets(text) {
-    return String(text || "").split(/\r?\n/).map(line => {
-        line = line.trim();
-        if (line.length >= 2 && (line[0] === "*" || line[0] === "_") && line[line.length - 1] === line[0]) {
-            line = line.slice(1, -1).trim();
-        }
-        const match = line.match(/^(\s*)(?:\*{1,3}|[-+])\s+(.+)$/);
-        return match ? `${match[1]}• ${match[2]}` : line;
-    }).join("\n").replace(/^\*+|\*+$/g, "").trim();
-}
-
-function normalizeDocumentAnswer(text) {
-    return normalizeChatBullets(text);
-}
-
-function bubble(role, text, sources = []) {
-    const box = document.createElement("article");
-    box.className = `message ${role}`;
-
-    const body = document.createElement("div");
-    body.textContent = role === "assistant" ? normalizeChatBullets(text) : text;
-    box.append(body);
-
-    if (sources.length) {
-        const s = document.createElement("small");
-        s.className = "sources";
-        s.textContent = "Sources: " + sources.join(" · ");
-        box.append(s);
-    }
-
-    $("messages").append(box);
-    $("messages").scrollTop = $("messages").scrollHeight;
-
-    return box;
-}
-
-// Render conversation
-function render() {
-    $("messages").innerHTML = "";
-
-    if (!conversation.length) {
-        bubble(
-            "assistant",
-            mode === "document"
-                ? "Add a document, then ask a question. I will cite the relevant pages."
-                : "Hi! Ask me anything, or enter a topic and tap YouTube for video recommendations."
-        );
-    } else {
-        conversation.forEach(m => {
-            bubble(m.role, m.content, m.sources || []);
-        });
-    }
-}
-
-function setMode(_next) {
-    mode = "document";
-    $("chatInput").placeholder = "Ask about your selected documents…";
-}
-
-// Add a message to the conversation
-function addMessage(role, content, sources = []) {
-    conversation.push({ role, content, sources });
-    conversation = conversation.slice(-20);
-
-    bubble(role, content, sources);
-}
-
-// Load chat history
-async function loadHistory() {
-    try {
-        const data = await api("/api/conversations");
-        const list = $("history");
-        if (!list) return;
-
-        list.innerHTML = "";
-
-        data.conversations.forEach(c => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.textContent = c.title;
-
-            b.onclick = async () => {
-                try {
-                    const x = await api(
-                        `/api/conversations/${encodeURIComponent(c.id)}`
-                    );
-
-                    conversation = x.messages;
-                    conversationId = c.id;
-                    render();
-                } catch (e) {
-                    alert(e.message);
-                }
-            };
-
-            list.append(b);
-        });
-    } catch (e) {
-        console.warn("Could not load chat history:", e.message);
-    }
-}
-
-// Send a message to Copilot
-async function send() {
-    const message = $("chatInput").value.trim();
-
-    if (!message) return;
-
-    if (mode === "document" && documents.length === 0) {
-        addMessage("user", message);
-        addMessage(
-            "assistant",
-            "No document is selected for RAG. Use ＋ Add documents in the left panel, then ask your question."
-        );
-        $("chatInput").value = "";
-        return;
-    }
-
-    addMessage("user", message);
-    $("chatInput").value = "";
-
-    const pending = bubble("assistant", "Thinking…");
-    $("sendButton").disabled = true;
-
-    try {
-        const requestMode = mode === "document" ? "document" : "general";
-        const data = await api("/api/chat", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                messages: conversation,
-                conversation_id: conversationId,
-                mode: requestMode,
-                preferences: preferences()
-            })
-        });
-
-        pending.remove();
-
-        conversationId = data.conversation_id;
-
-        addMessage("assistant", data.answer, data.sources || []);
-        if (requestMode === "document") {
-            const status = data.rag_used
-                ? `Semantic RAG · ${data.retrieved_chunks || 0} source location(s) used`
-                : "RAG · No relevant document sections retrieved";
-            const statusElement = document.createElement("small");
-            statusElement.className = "sources";
-            statusElement.textContent = status;
-            $("messages").lastElementChild?.append(statusElement);
-        }
-        // Chat history is intentionally omitted from the focused RAG Copilot.
-
-    } catch (e) {
-        pending.textContent = e.message;
-    } finally {
-        $("sendButton").disabled = false;
-    }
-}
-
-$("sendButton").onclick = send;
-
-$("chatInput").onkeydown = e => {
-    if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        send();
-    }
-};
-
-// Load uploaded Copilot documents
-async function loadDocuments() {
-    try {
-        const data = await api("/api/chat/documents");
-
-        documents = data.documents;
-
-        const list = $("docList");
-        list.innerHTML = "";
-        const status = $("ragChatDocumentStatus");
-        if (status) {
-            status.textContent = documents.length
-                ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected`
-                : "Add a document to begin";
-            if (mode === "general") {
-                status.textContent = "General chat · no document required";
-            }
-        }
-
-        documents.forEach(d => {
-            const row = document.createElement("div");
-            const name = document.createElement("span");
-            const remove = document.createElement("button");
-
-            name.textContent = "▣ " + d.name;
-            name.title = d.name;
-            remove.textContent = "×";
-            remove.type = "button";
-
-            remove.setAttribute(
-                "aria-label",
-                "Remove " + d.name
-            );
-
-            remove.onclick = async () => {
-                try {
-                    await api(
-                        `/api/chat/documents/${encodeURIComponent(d.id)}`,
-                        { method: "DELETE" }
-                    );
-
-                    await loadDocuments();
-                } catch (e) {
-                    alert(e.message);
-                }
-            };
-
-            row.append(name, remove);
-            list.append(row);
-        });
-    } catch (e) {
-        console.warn("Could not load chat documents:", e.message);
-    }
-}
-
-// Upload documents to Copilot
-const chatFiles = $("chatFiles");
-
-if (chatFiles) {
-    chatFiles.addEventListener("change", async e => {
-        const selectedFiles = Array.from(e.target.files || []);
-
-        if (!selectedFiles.length) return;
-
-        const allowed = new Set(["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "txt", "csv", "md", "json"]);
-
-        const invalid = selectedFiles.find(file => {
-            const ext = file.name.includes(".")
-                ? file.name.split(".").pop().toLowerCase()
-                : "";
-
-            return !allowed.has(ext) || file.size > MAX_UPLOAD_BYTES;
-        });
-
-        if (invalid) {
-            const ext = invalid.name.includes(".")
-                ? invalid.name.split(".").pop().toLowerCase()
-                : "unknown";
-
-            alert(
-                !allowed.has(ext)
-                    ? `Unsupported file type: ${invalid.name}. Choose PDF, DOCX, PPTX, XLSX, XLSM, XLS, TXT, CSV, MD, or JSON.`
-                    : `${invalid.name} is larger than 25 MB.`
-            );
-
-            e.target.value = "";
-            return;
-        }
-
-        const form = new FormData();
-
-        selectedFiles.forEach(file => {
-            form.append("documents", file);
-        });
-
-        try {
-            if ($("ragChatDocumentStatus")) {
-                $("ragChatDocumentStatus").textContent = "Extracting and embedding documents…";
-            }
-            const data = await api("/api/chat/documents", {
-                method: "POST",
-                body: form
-            });
-
-            if (!data.success) {
-                throw new Error(data.error || "Document upload failed.");
-            }
-
-            await loadDocuments();
-            setMode("document");
-            const ragModeButton = document.querySelector('[data-chat-mode="document"]');
-            ragModeButton?.click();
-            if ($("ragChatDocumentStatus")) {
-                $("ragChatDocumentStatus").textContent = `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} ready`;
-            }
-            bubble(
-                "assistant",
-                `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} added. Document mode is ready; ask a question about the selected file${selectedFiles.length === 1 ? "" : "s"}.`
-            );
-
-        } catch (err) {
-            alert(err.message);
-        } finally {
-            e.target.value = "";
-        }
-    });
-}
-
-// Open and close Copilot
-function openCopilot() {
-    $("copilot").classList.remove("hidden");
-    $("chatInput").focus();
-}
-
-$("openChat").onclick = openCopilot;
-$("chatFab").onclick = openCopilot;
-
-$("closeChat").onclick = () => {
-    $("copilot").classList.add("hidden");
-};
-
-// Initialize Copilot
-render();
-loadDocuments();
+// All chat & RAG conversations live on the dedicated full-page /chat view.
 </script>
 
 </body>
