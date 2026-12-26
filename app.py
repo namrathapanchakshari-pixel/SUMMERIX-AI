@@ -1071,7 +1071,11 @@ def chat():
         answer, sources = chat_reply(
             messages=messages,
             mode=data.get("mode", "general"),
-            documents=selected_documents,
+            documents=(
+                selected_documents
+                if str(data.get("mode", "general")).lower() in ("document", "query")
+                else []
+            ),
             preferences=chat_preferences,
         )
         save_message(conversation_id, "user", user_text)

@@ -880,6 +880,7 @@ async function send() {
     $("sendButton").disabled = true;
 
     try {
+        const requestMode = mode === "document" ? "document" : "general";
         const data = await api("/api/chat", {
             method: "POST",
             headers: {
@@ -888,7 +889,7 @@ async function send() {
             body: JSON.stringify({
                 messages: conversation,
                 conversation_id: conversationId,
-                mode,
+                mode: requestMode,
                 preferences: preferences()
             })
         });
@@ -898,7 +899,7 @@ async function send() {
         conversationId = data.conversation_id;
 
         addMessage("assistant", data.answer, data.sources || []);
-        if (mode === "document") {
+        if (requestMode === "document") {
             const status = data.rag_used
                 ? `Semantic RAG · ${data.retrieved_chunks || 0} source location(s) used`
                 : "RAG · No relevant document sections retrieved";
