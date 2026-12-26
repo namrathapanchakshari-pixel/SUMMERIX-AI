@@ -73,15 +73,6 @@
             </div>
         </header>
 
-        <section class="welcome-panel">
-            <div>
-                <span class="eyebrow">PLATFORM SUMMARY</span>
-                <h2>Welcome to your control center</h2>
-                <p>Here is the latest overview of your platform activity.</p>
-            </div>
-            <div class="welcome-decoration">S</div>
-        </section>
-
         <section class="stats-grid">
 
             <article class="stat-card">
@@ -114,29 +105,46 @@
 
         </section>
 
-        <section class="admin-panel">
-            <div class="panel-heading">
-                <div>
-                    <h2>Platform statistics</h2>
-                    <p>Recent user and document growth</p>
+        <section class="overview-grid">
+            <article class="admin-panel overview-chart-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h2>Platform activity</h2>
+                        <p>Users and documents added over the last 7 days</p>
+                    </div>
+                    <span class="status-label">Last 7 days</span>
                 </div>
-                <span class="status-label">Last 7 days</span>
-            </div>
+                <div class="chart-grid"
+                     data-chart-labels='{{ chart_labels | tojson }}'
+                     data-user-values='{{ user_chart_data | tojson }}'
+                     data-document-values='{{ document_chart_data | tojson }}'>
+                    <div class="chart-box">
+                        <h3>User registrations</h3>
+                        <div class="simple-chart" id="userChart"></div>
+                    </div>
+                    <div class="chart-box">
+                        <h3>Document uploads</h3>
+                        <div class="simple-chart" id="documentChart"></div>
+                    </div>
+                </div>
+            </article>
 
-            <div class="chart-grid"
-                 data-chart-labels='{{ chart_labels | tojson }}'
-                 data-user-values='{{ user_chart_data | tojson }}'
-                 data-document-values='{{ document_chart_data | tojson }}'>
-                <div class="chart-box">
-                    <h3>User registrations</h3>
-                    <div class="simple-chart" id="userChart"></div>
+            <aside class="admin-panel overview-health">
+                <div class="panel-heading">
+                    <div>
+                        <h2>System snapshot</h2>
+                        <p>Current platform status</p>
+                    </div>
+                    <span class="status-label">Operational</span>
                 </div>
-
-                <div class="chart-box">
-                    <h3>Document uploads</h3>
-                    <div class="simple-chart" id="documentChart"></div>
+                <div class="health-list">
+                    <div><span>Application</span><strong>Running</strong></div>
+                    <div><span>Database</span><strong>Local SQLite</strong></div>
+                    <div><span>AI service</span><strong>Configured</strong></div>
+                    <div><span>RAG index</span><strong>Available</strong></div>
                 </div>
-            </div>
+                <a href="{{ url_for('admin_rag') }}" class="admin-btn admin-btn-primary">Open RAG system →</a>
+            </aside>
         </section>
 
         <section class="admin-panel">
