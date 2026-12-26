@@ -106,29 +106,6 @@
         </section>
 
         <section class="overview-grid">
-            <article class="admin-panel overview-chart-panel">
-                <div class="panel-heading">
-                    <div>
-                        <h2>Platform activity</h2>
-                        <p>Users and documents added over the last 7 days</p>
-                    </div>
-                    <span class="status-label">Last 7 days</span>
-                </div>
-                <div class="chart-grid"
-                     data-chart-labels='{{ chart_labels | tojson }}'
-                     data-user-values='{{ user_chart_data | tojson }}'
-                     data-document-values='{{ document_chart_data | tojson }}'>
-                    <div class="chart-box">
-                        <h3>User registrations</h3>
-                        <div class="simple-chart" id="userChart"></div>
-                    </div>
-                    <div class="chart-box">
-                        <h3>Document uploads</h3>
-                        <div class="simple-chart" id="documentChart"></div>
-                    </div>
-                </div>
-            </article>
-
             <aside class="admin-panel overview-health">
                 <div class="panel-heading">
                     <div>
