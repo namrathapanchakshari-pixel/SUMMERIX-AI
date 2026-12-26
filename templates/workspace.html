@@ -477,8 +477,11 @@
 
         <section class="chat-main">
             <div class="rag-chat-heading">
-                <span>Document RAG</span>
-                <small id="ragChatDocumentStatus">Add a document to begin</small>
+                <div class="copilot-mode-tabs" aria-label="Chat mode">
+                    <button type="button" data-chat-mode="general" class="active">Chat</button>
+                    <button type="button" data-chat-mode="document">Document RAG</button>
+                </div>
+                <small id="ragChatDocumentStatus">General chat · no document required</small>
             </div>
 
             <div class="rag-answer-modes" aria-label="Answer style">
@@ -711,9 +714,28 @@ if ($("askDocument")) {
 // Copilot conversation
 let conversation = [];
 let conversationId = null;
-let mode = "document";
+let mode = "general";
 let documents = [];
 let answerMode = "explain";
+
+document.querySelectorAll("[data-chat-mode]").forEach(button => {
+    button.addEventListener("click", () => {
+        mode = button.dataset.chatMode;
+        document.querySelectorAll("[data-chat-mode]").forEach(item => {
+            item.classList.toggle("active", item === button);
+        });
+        const status = $("ragChatDocumentStatus");
+        if (status) {
+            status.textContent = mode === "document"
+                ? (documents.length ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected` : "Add a document to begin")
+                : "General chat · no document required";
+        }
+        $("chatInput").placeholder =
+            mode === "document"
+                ? "Ask about your selected documents…"
+                : "Chat with SUMMARIX AI…";
+    });
+});
 
 const preferences = () => ({
     language: "English",
@@ -841,7 +863,7 @@ async function send() {
 
     if (!message) return;
 
-    if ((mode === "document" || mode === "query") && documents.length === 0) {
+    if (mode === "document" && documents.length === 0) {
         addMessage("user", message);
         addMessage(
             "assistant",
@@ -876,7 +898,7 @@ async function send() {
         conversationId = data.conversation_id;
 
         addMessage("assistant", data.answer, data.sources || []);
-        if (mode === "document" || mode === "query") {
+        if (mode === "document") {
             const status = data.rag_used
                 ? `Semantic RAG · ${data.retrieved_chunks || 0} source location(s) used`
                 : "RAG · No relevant document sections retrieved";
@@ -917,6 +939,9 @@ async function loadDocuments() {
             status.textContent = documents.length
                 ? `${documents.length} document${documents.length === 1 ? "" : "s"} selected`
                 : "Add a document to begin";
+            if (mode === "general") {
+                status.textContent = "General chat · no document required";
+            }
         }
 
         documents.forEach(d => {
@@ -1010,6 +1035,8 @@ if (chatFiles) {
 
             await loadDocuments();
             setMode("document");
+            const ragModeButton = document.querySelector('[data-chat-mode="document"]');
+            ragModeButton?.click();
             if ($("ragChatDocumentStatus")) {
                 $("ragChatDocumentStatus").textContent = `${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"} ready`;
             }
@@ -1041,7 +1068,6 @@ $("closeChat").onclick = () => {
 
 // Initialize Copilot
 render();
-loadHistory();
 loadDocuments();
 </script>
 

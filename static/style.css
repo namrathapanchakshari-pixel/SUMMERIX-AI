@@ -2933,6 +2933,27 @@ select:focus {
     background: rgba(12, 25, 43, 0.72);
 }
 
+.copilot-mode-tabs {
+    display: flex;
+    gap: 6px;
+}
+
+.copilot-mode-tabs button {
+    border: 1px solid rgba(141,145,255,.22);
+    border-radius: 999px;
+    padding: 6px 10px;
+    background: transparent;
+    color: #91a2bd;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.copilot-mode-tabs button.active {
+    border-color: rgba(141,145,255,.55);
+    background: rgba(105,108,255,.18);
+    color: #eef1ff;
+}
+
 .rag-chat-heading span {
     color: #eef1ff;
     font-size: 13px;
